@@ -286,7 +286,14 @@
       alertBannerEl.textContent = 'Proactive Agent is paused. Open ⚙ Settings to enable it.';
       alertBannerEl.classList.remove('hidden');
     } else if (s.lastLlmError?.message) {
-      alertBannerEl.textContent = `LLM fallback to rules: ${s.lastLlmError.message}`;
+      alertBannerEl.innerHTML = `<span>LLM fallback to rules: ${escapeHtml(s.lastLlmError.message)}</span> <button id="btn-dismiss-err" class="link-btn" type="button" style="float:right;margin-left:8px;">✕</button>`;
+      const dismissBtn = document.getElementById('btn-dismiss-err');
+      if (dismissBtn) {
+        dismissBtn.addEventListener('click', async () => {
+          await sendBg({ type: 'M365_DISMISS_LLM_ERROR' });
+          alertBannerEl.classList.add('hidden');
+        });
+      }
       alertBannerEl.classList.remove('hidden');
     } else if (s.activeMeeting) {
       alertBannerEl.textContent = `📅 In meeting "${s.activeMeeting.title}" — non-VIP popups paused until meeting ends.`;

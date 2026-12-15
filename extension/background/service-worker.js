@@ -1047,6 +1047,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'M365_SAVE_PROACTIVE_CONFIG': {
         const saved = await saveProactiveConfig(msg.config);
+        await setMeta('lastLlmError', null);
         await protectOpenTabs();
         await ensureRelaySynced(saved);
         await updateBadge();
@@ -1054,8 +1055,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, config: saved };
       }
 
-      case 'M365_TEST_LLM':
-        return testLlmConnection(msg.llm);
+      case 'M365_TEST_LLM': {
+        const res = await testLlmConnection(msg.llm);
+        if (res && res.ok) {
+          await setMeta('lastLlmError', null);
+          broadcastInboxUpdated();
+        }
+        return res;
+      }
+
+      case 'M365_DISMISS_LLM_ERROR': {
+        await setMeta('lastLlmError', null);
+        broadcastInboxUpdated();
+        return { ok: true };
+      }
 
       case 'M365_TRIGGER_SCAN': {
         const res = await triggerScanOnTabs();
