@@ -1,0 +1,219 @@
+/* ==========================================================================
+   M365 Lite — Minimal UI Overlay for Microsoft Teams Web & Outlook Web
+   All rules are gated on html.m365-enabled so Full Mode restores cleanly.
+   ========================================================================== */
+
+:root {
+  --m365-sidebar-width: 272px;
+}
+
+/* Subtle sleek scrollbars on both Teams & Outlook */
+html.m365-enabled ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+html.m365-enabled ::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.35);
+  border-radius: 999px;
+}
+
+html.m365-enabled ::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.55);
+}
+
+/* ==========================================================================
+   PART A: MICROSOFT TEAMS WEB (teams.cloud.microsoft / teams.microsoft.com)
+   ========================================================================== */
+
+html.m365-enabled.m365-app-teams.m365-hide-appbar [data-tid="app-layout-area--nav"],
+html.m365-enabled.m365-app-teams.m365-hide-appbar [data-tid="app-bar-wrapper"],
+html.m365-enabled.m365-app-teams.m365-hide-appbar [data-tid="app-bar"] {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-hide-topbar [data-tid="app-layout-area--title-bar"],
+html.m365-enabled.m365-app-teams.m365-hide-topbar [data-tid="title-bar"] {
+  display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-compact:not(.m365-hide-topbar) [data-tid="app-layout-area--title-bar"] {
+  min-height: 40px !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-hide-sidebar [data-tid="app-layout-area--mid-nav"],
+html.m365-enabled.m365-app-teams.m365-hide-sidebar [data-tid="app-layout-area--sub-nav"] {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  overflow: hidden !important;
+}
+
+html.m365-enabled.m365-app-teams:not(.m365-hide-sidebar) [data-tid="app-layout-area--mid-nav"],
+html.m365-enabled.m365-app-teams:not(.m365-hide-sidebar) [data-tid="app-layout-area--sub-nav"] {
+  width: var(--m365-sidebar-width) !important;
+  min-width: var(--m365-sidebar-width) !important;
+  max-width: var(--m365-sidebar-width) !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-hide-clutter button[data-tid="discover-entry-button"],
+html.m365-enabled.m365-app-teams.m365-hide-clutter div:has(> div > button[data-tid="discover-entry-button"]),
+html.m365-enabled.m365-app-teams.m365-hide-clutter [data-tid="app-bar-button-copilot"],
+html.m365-enabled.m365-app-teams.m365-hide-clutter [data-tid="copilot-entry-point"],
+html.m365-enabled.m365-app-teams.m365-hide-clutter [data-tid="download-desktop-app-banner"],
+html.m365-enabled.m365-app-teams.m365-hide-clutter [data-tid="upsell-banner"],
+html.m365-enabled.m365-app-teams.m365-hide-clutter [data-tid="meet-now-button-banner"] {
+  display: none !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-compact [data-tid="entity-header"] {
+  min-height: 46px !important;
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-compact [data-testid="simple-collab-rail"] [role="treeitem"],
+html.m365-enabled.m365-app-teams.m365-compact [data-tid="simple-collab-dnd-rail"] [role="treeitem"],
+html.m365-enabled.m365-app-teams.m365-compact [data-tid="chat-list-item"] {
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-compact [data-tid="message-pane-body"] {
+  line-height: 1.42 !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-compact #chat-pane-list [data-tid="chat-pane-item"] {
+  margin-top: 2px !important;
+  margin-bottom: 2px !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-compact [data-tid="compose-box"],
+html.m365-enabled.m365-app-teams.m365-compact [data-tid="ckeditor"] {
+  border-radius: 10px !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="app-layout-area--mid-nav"] [role="treeitem"],
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="app-layout-area--sub-nav"] [role="treeitem"],
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="chat-list-item"],
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="message-pane-list-viewport"] [data-tid="message-body-content"],
+html.m365-enabled.m365-app-teams.m365-blur #chat-pane-list [data-tid="message-body-content"] {
+  filter: blur(5px) !important;
+  transition: filter 120ms ease !important;
+}
+
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="app-layout-area--mid-nav"] [role="treeitem"]:hover,
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="app-layout-area--sub-nav"] [role="treeitem"]:hover,
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="chat-list-item"]:hover,
+html.m365-enabled.m365-app-teams.m365-blur [data-tid="message-pane-list-viewport"] [data-tid="message-body-content"]:hover,
+html.m365-enabled.m365-app-teams.m365-blur #chat-pane-list [data-tid="message-body-content"]:hover {
+  filter: none !important;
+}
+
+/* ==========================================================================
+   PART B: OUTLOOK WEB (outlook.cloud.microsoft / outlook.office.com)
+   ========================================================================== */
+
+/* 1. Hide far-left M365 App Rail (Mail, Calendar, People, To Do, Copilot) */
+html.m365-enabled.m365-app-outlook.m365-hide-appbar #LeftRail,
+html.m365-enabled.m365-app-outlook.m365-hide-appbar [data-app-section="LeftRail"] {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 2. Hide top O365 Navigation Header (optional Ultra-clean mode) */
+html.m365-enabled.m365-app-outlook.m365-hide-topbar #O365_NavHeader,
+html.m365-enabled.m365-app-outlook.m365-hide-topbar #OwaTitleBar,
+html.m365-enabled.m365-app-outlook.m365-hide-topbar #SuiteNavWrapper,
+html.m365-enabled.m365-app-outlook.m365-hide-topbar #o365header,
+html.m365-enabled.m365-app-outlook.m365-hide-topbar #owaBranding_container,
+html.m365-enabled.m365-app-outlook.m365-hide-topbar [role="banner"],
+html.m365-enabled.m365-app-outlook.m365-hide-topbar div:has(> #OwaTitleBar),
+html.m365-enabled.m365-app-outlook.m365-hide-topbar div:has(> #O365_NavHeader),
+html.m365-enabled.m365-app-outlook.m365-hide-topbar div:has(> #SuiteNavWrapper) {
+  display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 3. Hide Ribbon toolbar (optional via Alt+Shift+R) */
+html.m365-enabled.m365-app-outlook.m365-hide-ribbon [data-app-section="Ribbon"],
+html.m365-enabled.m365-app-outlook.m365-hide-ribbon #RibbonRoot {
+  display: none !important;
+  height: 0 !important;
+  min-height: 0 !important;
+  overflow: hidden !important;
+}
+
+/* 4. Focus Mode: Hide Folder / Navigation Pane */
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar [data-app-section="NavigationPane"],
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar #leftPaneContainer {
+  display: none !important;
+  width: 0 !important;
+  min-width: 0 !important;
+  max-width: 0 !important;
+  overflow: hidden !important;
+}
+
+/* Narrow Folder Pane cleanly when visible */
+html.m365-enabled.m365-app-outlook.m365-compact:not(.m365-hide-sidebar) [data-app-section="NavigationPane"] {
+  max-width: var(--m365-sidebar-width) !important;
+}
+
+/* 5. Hide Clutter: Copilot upsell, Meet Now, Teams promo, Ads pane */
+html.m365-enabled.m365-app-outlook.m365-hide-clutter #owaMeetNowButton_container,
+html.m365-enabled.m365-app-outlook.m365-hide-clutter #owaChatButton_container,
+html.m365-enabled.m365-app-outlook.m365-hide-clutter #owaCopilotButton_container,
+html.m365-enabled.m365-app-outlook.m365-hide-clutter [data-testid="AdContainer"],
+html.m365-enabled.m365-app-outlook.m365-hide-clutter [aria-label="Advertisement"],
+html.m365-enabled.m365-app-outlook.m365-hide-clutter [data-app-section="RightRail"],
+html.m365-enabled.m365-app-outlook.m365-hide-clutter [data-app-section="CopilotDabRibbon"],
+html.m365-enabled.m365-app-outlook.m365-hide-clutter [data-app-section="UpsellBannerSection"] {
+  display: none !important;
+}
+
+/* 6. Compact Mail List & Reading Pane spacing */
+html.m365-enabled.m365-app-outlook.m365-compact #MailList [role="option"][data-focusable-row="true"] {
+  padding-top: 2px !important;
+  padding-bottom: 2px !important;
+}
+
+html.m365-enabled.m365-app-outlook.m365-compact #ReadingPaneContainerId {
+  line-height: 1.45 !important;
+}
+
+/* 7. Privacy Blur on Mail List, Reading Pane, and Calendar Events */
+html.m365-enabled.m365-app-outlook.m365-blur #MailList [role="option"][data-focusable-row="true"],
+html.m365-enabled.m365-app-outlook.m365-blur #ReadingPaneContainerId [aria-label="Message body"],
+html.m365-enabled.m365-app-outlook.m365-blur #ReadingPaneContainerId #UniqueMessageBody,
+html.m365-enabled.m365-app-outlook.m365-blur [data-app-section="CalendarModuleSurface"] [role="button"] {
+  filter: blur(5px) !important;
+  transition: filter 120ms ease !important;
+}
+
+html.m365-enabled.m365-app-outlook.m365-blur #MailList [role="option"][data-focusable-row="true"]:hover,
+html.m365-enabled.m365-app-outlook.m365-blur #ReadingPaneContainerId [aria-label="Message body"]:hover,
+html.m365-enabled.m365-app-outlook.m365-blur #ReadingPaneContainerId #UniqueMessageBody:hover,
+html.m365-enabled.m365-app-outlook.m365-blur [data-app-section="CalendarModuleSurface"] [role="button"]:hover {
+  filter: none !important;
+}

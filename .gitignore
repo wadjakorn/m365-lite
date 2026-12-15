@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+credentials.json
+*secret*
+*token*
+
+# Logs & temp
+*.log
+*.tmp
+tmp/
+
+# Local browser profiles / sessions
+chrome-profile/
+.chrome-profile/
