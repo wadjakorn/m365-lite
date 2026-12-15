@@ -145,10 +145,8 @@ html.m365-enabled.m365-app-outlook.m365-hide-topbar #OwaTitleBar,
 html.m365-enabled.m365-app-outlook.m365-hide-topbar #SuiteNavWrapper,
 html.m365-enabled.m365-app-outlook.m365-hide-topbar #o365header,
 html.m365-enabled.m365-app-outlook.m365-hide-topbar #owaBranding_container,
-html.m365-enabled.m365-app-outlook.m365-hide-topbar [role="banner"],
-html.m365-enabled.m365-app-outlook.m365-hide-topbar div:has(> #OwaTitleBar),
-html.m365-enabled.m365-app-outlook.m365-hide-topbar div:has(> #O365_NavHeader),
-html.m365-enabled.m365-app-outlook.m365-hide-topbar div:has(> #SuiteNavWrapper) {
+html.m365-enabled.m365-app-outlook.m365-hide-topbar header[role="banner"],
+html.m365-enabled.m365-app-outlook.m365-hide-topbar div[role="banner"] {
   display: none !important;
   height: 0 !important;
   min-height: 0 !important;
