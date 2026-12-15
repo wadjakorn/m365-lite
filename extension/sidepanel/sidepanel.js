@@ -19,8 +19,9 @@
     ],
     agy: [
       { value: '', label: 'Default (account default)' },
-      { value: 'gemini-2.5-flash', label: 'gemini-2.5-flash (Fast)' },
-      { value: 'gemini-2.5-pro', label: 'gemini-2.5-pro (Deep)' },
+      { value: 'gemini-4-hydrogen-medium', label: 'Gemini 4 Hydrogen (Fast)' },
+      { value: 'gemini-4-carbon-medium', label: 'Gemini 4 Carbon (Balanced)' },
+      { value: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Deep)' },
       { value: '__custom__', label: 'Custom model...' },
     ],
   };

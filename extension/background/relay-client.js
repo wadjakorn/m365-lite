@@ -2,6 +2,7 @@
 // to the local M365 Lite Relay (ws://127.0.0.1:3865/ws) for zero-Playwright MCP/CLI RPC.
 
 let socket = null;
+let connecting = false;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
 let desiredConfig = { enabled: false, url: 'ws://127.0.0.1:3865/ws' };
@@ -48,7 +49,8 @@ function clearReconnectTimer() {
 function scheduleReconnect() {
   clearReconnectTimer();
   if (!desiredConfig.enabled) return;
-  const delay = Math.min(30_000, 4_000 * Math.pow(1.6, Math.min(reconnectAttempts, 5)));
+  const delays = [10_000, 20_000, 45_000, 60_000];
+  const delay = delays[Math.min(reconnectAttempts, delays.length - 1)];
   reconnectAttempts++;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
@@ -59,6 +61,7 @@ function scheduleReconnect() {
 export function disconnectRelay() {
   clearReconnectTimer();
   reconnectAttempts = 0;
+  connecting = false;
   if (socket) {
     try {
       socket.onopen = null;
@@ -78,7 +81,7 @@ export function disconnectRelay() {
   if (changed) notifyChange();
 }
 
-function connectNow() {
+async function connectNow() {
   if (!desiredConfig.enabled) return;
   const url = desiredConfig.url || 'ws://127.0.0.1:3865/ws';
   state.url = url;
@@ -91,133 +94,152 @@ function connectNow() {
     return;
   }
 
-  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+  if (
+    connecting ||
+    (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING))
+  ) {
     return;
   }
 
-  let ws;
+  connecting = true;
   try {
-    ws = new WebSocket(url);
-  } catch (err) {
-    state.lastError = err instanceof Error ? err.message : String(err);
-    state.connected = false;
-    notifyChange();
-    scheduleReconnect();
-    return;
-  }
-
-  socket = ws;
-
-  ws.onopen = async () => {
-    if (socket !== ws) return;
-    reconnectAttempts = 0;
-    state.connected = true;
-    state.connectedAt = Date.now();
-    state.lastError = null;
-
-    let tabStatus = { teamsOpen: false, outlookOpen: false, version: '2.1.0' };
-    try {
-      if (activeHandlers && typeof activeHandlers.getStatus === 'function') {
-        tabStatus = await activeHandlers.getStatus();
-      }
-    } catch {
-      // Fallback to default tabStatus
-    }
-
-    try {
-      ws.send(
-        JSON.stringify({
-          type: 'hello',
-          version: tabStatus.version || '2.1.0',
-          teamsOpen: Boolean(tabStatus.teamsOpen),
-          outlookOpen: Boolean(tabStatus.outlookOpen),
-        })
-      );
-    } catch {
-      // Ignore send failure
-    }
-    notifyChange();
-  };
-
-  ws.onmessage = async (evt) => {
-    if (socket !== ws) return;
-    let msg;
-    try {
-      msg = JSON.parse(String(evt.data || ''));
-    } catch {
+    // Pre-flight health check prevents noisy Chrome Extension WebSocket ERR_CONNECTION_REFUSED logs when Relay is stopped
+    const health = await probeRelayHealth(url);
+    if (!desiredConfig.enabled) return;
+    if (!health || !health.ok) {
+      state.connected = false;
+      state.connectedAt = null;
+      state.lastError = 'Local Relay offline (click Start in Settings)';
+      scheduleReconnect();
       return;
     }
 
-    if (msg.type === 'welcome') {
-      state.installedClis = Array.isArray(msg.installedClis) ? msg.installedClis : [];
+    let ws;
+    try {
+      ws = new WebSocket(url);
+    } catch (err) {
+      state.lastError = err instanceof Error ? err.message : String(err);
+      state.connected = false;
       notifyChange();
+      scheduleReconnect();
       return;
     }
 
-    if (msg.type === 'ping') {
-      let tabStatus = { teamsOpen: false, outlookOpen: false };
+    socket = ws;
+
+    ws.onopen = async () => {
+      if (socket !== ws) return;
+      reconnectAttempts = 0;
+      state.connected = true;
+      state.connectedAt = Date.now();
+      state.lastError = null;
+
+      let tabStatus = { teamsOpen: false, outlookOpen: false, version: '2.2.0' };
       try {
         if (activeHandlers && typeof activeHandlers.getStatus === 'function') {
           tabStatus = await activeHandlers.getStatus();
         }
       } catch {
-        // Ignore
+        // Fallback
       }
-      if (ws.readyState === WebSocket.OPEN) {
+
+      try {
         ws.send(
           JSON.stringify({
-            type: 'pong',
-            ts: Date.now(),
+            type: 'hello',
+            version: tabStatus.version || '2.2.0',
             teamsOpen: Boolean(tabStatus.teamsOpen),
             outlookOpen: Boolean(tabStatus.outlookOpen),
           })
         );
+      } catch {
+        // Ignore
       }
-      return;
-    }
+      notifyChange();
+    };
 
-    if (msg.type === 'rpc_request' && msg.id && msg.method) {
+    ws.onmessage = async (evt) => {
+      if (socket !== ws) return;
+      let msg;
       try {
-        if (!activeHandlers || typeof activeHandlers.onRpcRequest !== 'function') {
-          throw new Error('RPC handler not initialized');
+        msg = JSON.parse(String(evt.data || ''));
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'welcome') {
+        state.installedClis = Array.isArray(msg.installedClis) ? msg.installedClis : [];
+        notifyChange();
+        return;
+      }
+
+      if (msg.type === 'ping') {
+        let tabStatus = { teamsOpen: false, outlookOpen: false };
+        try {
+          if (activeHandlers && typeof activeHandlers.getStatus === 'function') {
+            tabStatus = await activeHandlers.getStatus();
+          }
+        } catch {
+          // Ignore
         }
-        const data = await activeHandlers.onRpcRequest(msg.method, msg.params || {});
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(JSON.stringify({ type: 'rpc_response', id: msg.id, ok: true, data }));
-        }
-      } catch (err) {
         if (ws.readyState === WebSocket.OPEN) {
           ws.send(
             JSON.stringify({
-              type: 'rpc_response',
-              id: msg.id,
-              ok: false,
-              error: err instanceof Error ? err.message : String(err),
+              type: 'pong',
+              ts: Date.now(),
+              teamsOpen: Boolean(tabStatus.teamsOpen),
+              outlookOpen: Boolean(tabStatus.outlookOpen),
             })
           );
         }
+        return;
       }
-    }
-  };
 
-  ws.onerror = () => {
-    if (socket !== ws) return;
-    state.lastError = 'Local Relay offline (run: m365-lite relay)';
-  };
+      if (msg.type === 'rpc_request' && msg.id && msg.method) {
+        try {
+          if (!activeHandlers || typeof activeHandlers.onRpcRequest !== 'function') {
+            throw new Error('RPC handler not initialized');
+          }
+          const data = await activeHandlers.onRpcRequest(msg.method, msg.params || {});
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: 'rpc_response', id: msg.id, ok: true, data }));
+          }
+        } catch (err) {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(
+              JSON.stringify({
+                type: 'rpc_response',
+                id: msg.id,
+                ok: false,
+                error: err instanceof Error ? err.message : String(err),
+              })
+            );
+          }
+        }
+      }
+    };
 
-  ws.onclose = () => {
-    if (socket !== ws) return;
-    socket = null;
-    const wasConnected = state.connected;
-    state.connected = false;
-    state.connectedAt = null;
-    if (wasConnected || state.lastError) {
-      notifyChange();
-    }
-    if (desiredConfig.enabled) {
-      scheduleReconnect();
-    }
-  };
+    ws.onerror = () => {
+      if (socket !== ws) return;
+      state.lastError = 'Local Relay disconnected';
+    };
+
+    ws.onclose = () => {
+      if (socket !== ws) return;
+      socket = null;
+      const wasConnected = state.connected;
+      state.connected = false;
+      state.connectedAt = null;
+      if (wasConnected || state.lastError) {
+        notifyChange();
+      }
+      if (desiredConfig.enabled) {
+        scheduleReconnect();
+      }
+    };
+  } finally {
+    connecting = false;
+  }
 }
 
 export function syncRelayConnection(relayConfig, handlers) {
@@ -236,6 +258,9 @@ export function syncRelayConnection(relayConfig, handlers) {
     disconnectRelay();
     return;
   }
+
+  reconnectAttempts = 0;
+  clearReconnectTimer();
 
   if (urlChanged && socket) {
     try {
@@ -267,7 +292,7 @@ export async function probeRelayHealth(wsUrl = 'ws://127.0.0.1:3865/ws') {
       return { ok: false, error: 'Only localhost/127.0.0.1 relay is allowed' };
     }
     const httpUrl = `http://${u.host}/health`;
-    const res = await fetch(httpUrl, { signal: AbortSignal.timeout(2_500) });
+    const res = await fetch(httpUrl, { signal: AbortSignal.timeout(1500) });
     if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
     const data = await res.json();
     if (Array.isArray(data.installedClis)) {
@@ -275,6 +300,6 @@ export async function probeRelayHealth(wsUrl = 'ws://127.0.0.1:3865/ws') {
     }
     return data;
   } catch {
-    return { ok: false, error: 'Relay not running (start with: m365-lite relay)' };
+    return { ok: false, error: 'Relay not running (click Start in Settings or run: m365-lite service start)' };
   }
 }

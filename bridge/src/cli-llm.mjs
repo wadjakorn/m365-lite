@@ -60,14 +60,13 @@ function parseModelSpec(modelStr) {
   if (['claude', 'codex', 'agy'].includes(lower)) {
     return { cli: lower, subModel: '' };
   }
-  // Heuristics for common model names
   if (lower.includes('claude') || lower.includes('sonnet') || lower.includes('haiku') || lower.includes('opus')) {
     return { cli: 'claude', subModel: raw };
   }
   if (lower.includes('gpt') || lower.includes('o3') || lower.includes('o4') || lower.includes('codex')) {
     return { cli: 'codex', subModel: raw };
   }
-  if (lower.includes('gemini') || lower.includes('flash') || lower.includes('pro')) {
+  if (lower.includes('gemini') || lower.includes('flash') || lower.includes('pro') || lower.includes('neon') || lower.includes('carbon')) {
     return { cli: 'agy', subModel: raw };
   }
   return { cli: 'auto', subModel: '' };
@@ -145,6 +144,71 @@ function execBinary(binPath, args, { stdinText = '', timeoutMs = 60_000 } = {}) 
   });
 }
 
+function detectCliSoftFailure(cliName, text) {
+  const s = String(text || '').trim();
+  if (!s) return `${cliName} returned empty output`;
+  const lower = s.toLowerCase();
+  if (
+    lower.includes("you've hit your 5-hour limit") ||
+    lower.includes('hit your limit') ||
+    lower.includes('rate limit exceeded') ||
+    lower.includes('quota exceeded') ||
+    (lower.includes('not logged in') && lower.includes('login'))
+  ) {
+    return `${cliName} unavailable: ${s.slice(0, 220)}`;
+  }
+  return null;
+}
+
+async function invokeSingleCli(chosen, binPath, subModel, prompt, timeoutMs) {
+  let content = '';
+
+  if (chosen === 'claude') {
+    const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--tools', ''];
+    if (subModel) args.push('--model', subModel);
+    const res = await execBinary(binPath, args, { stdinText: prompt, timeoutMs });
+    content = res.stdout;
+  } else if (chosen === 'agy') {
+    const args = ['--output-format', 'text', '--disable-slash-commands'];
+    if (subModel) args.push('--model', subModel);
+    args.push(`--print=${prompt}`);
+    const res = await execBinary(binPath, args, { timeoutMs });
+    content = res.stdout;
+  } else if (chosen === 'codex') {
+    const outFile = path.join(
+      os.tmpdir(),
+      `m365-codex-${crypto.randomBytes(6).toString('hex')}.txt`
+    );
+    const args = [
+      'exec',
+      '--skip-git-repo-check',
+      '--sandbox',
+      'read-only',
+      '--output-last-message',
+      outFile,
+    ];
+    if (subModel) args.push('-m', subModel);
+    args.push('-');
+    try {
+      const res = await execBinary(binPath, args, { stdinText: prompt, timeoutMs });
+      if (fs.existsSync(outFile)) {
+        content = fs.readFileSync(outFile, 'utf8').trim();
+      }
+      if (!content) content = res.stdout;
+    } finally {
+      fs.rmSync(outFile, { force: true });
+    }
+  } else {
+    throw new Error(`Unsupported CLI: ${chosen}`);
+  }
+
+  const softErr = detectCliSoftFailure(chosen, content);
+  if (softErr) {
+    throw new Error(softErr);
+  }
+  return content;
+}
+
 // Serial queue so bursts of notifications don't spawn concurrent CLI storms
 let cliQueueTail = Promise.resolve();
 
@@ -152,77 +216,61 @@ export function runCliCompletion({ model = 'auto', messages = [], timeoutMs = 60
   const job = cliQueueTail.then(async () => {
     const installed = detectInstalledClis();
     const spec = parseModelSpec(model);
+    const prompt = formatMessagesAsPrompt(messages);
 
-    let chosen = spec.cli;
-    if (chosen === 'auto') {
+    let candidates;
+    if (spec.cli === 'auto') {
       const preference = (process.env.M365_LITE_CLI_LLM || 'claude,agy,codex')
         .split(',')
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean);
-      chosen = preference.find((name) => Boolean(installed[name])) || Object.keys(installed)[0];
-    }
-
-    if (!chosen || !installed[chosen]) {
-      const available = Object.keys(installed);
-      throw new Error(
-        `Requested CLI "${spec.cli}" not found. Installed CLIs: ${available.length ? available.join(', ') : 'none'}.`
-      );
-    }
-
-    const binPath = installed[chosen];
-    const prompt = formatMessagesAsPrompt(messages);
-    let content = '';
-
-    if (chosen === 'claude') {
-      const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--tools', ''];
-      if (spec.subModel) args.push('--model', spec.subModel);
-      const res = await execBinary(binPath, args, { stdinText: prompt, timeoutMs });
-      content = res.stdout;
-    } else if (chosen === 'agy') {
-      const args = ['-p', '--output-format', 'text', '--disable-slash-commands'];
-      if (spec.subModel) args.push('--model', spec.subModel);
-      args.push(prompt);
-      const res = await execBinary(binPath, args, { timeoutMs });
-      content = res.stdout;
-    } else if (chosen === 'codex') {
-      const outFile = path.join(
-        os.tmpdir(),
-        `m365-codex-${crypto.randomBytes(6).toString('hex')}.txt`
-      );
-      const args = [
-        'exec',
-        '--skip-git-repo-check',
-        '--sandbox',
-        'read-only',
-        '--output-last-message',
-        outFile,
+      candidates = [
+        ...preference.filter((name) => Boolean(installed[name])),
+        ...Object.keys(installed).filter((name) => !preference.includes(name)),
       ];
-      if (spec.subModel) args.push('-m', spec.subModel);
-      args.push('-');
+    } else {
+      if (!installed[spec.cli]) {
+        const available = Object.keys(installed);
+        throw new Error(
+          `Requested CLI "${spec.cli}" not found. Installed CLIs: ${available.length ? available.join(', ') : 'none'}.`
+        );
+      }
+      candidates = [spec.cli];
+    }
+
+    if (candidates.length === 0) {
+      throw new Error('No supported AI CLI (claude, codex, agy) found in PATH.');
+    }
+
+    const errors = [];
+    for (const chosen of candidates) {
       try {
-        const res = await execBinary(binPath, args, { stdinText: prompt, timeoutMs });
-        if (fs.existsSync(outFile)) {
-          content = fs.readFileSync(outFile, 'utf8').trim();
-        }
-        if (!content) content = res.stdout;
-      } finally {
-        fs.rmSync(outFile, { force: true });
+        const content = await invokeSingleCli(
+          chosen,
+          installed[chosen],
+          spec.cli === 'auto' ? '' : spec.subModel,
+          prompt,
+          timeoutMs
+        );
+        return {
+          id: `chatcmpl-m365-${Date.now()}`,
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model: `${chosen}${spec.cli !== 'auto' && spec.subModel ? `:${spec.subModel}` : ''}`,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content },
+              finish_reason: 'stop',
+            },
+          ],
+        };
+      } catch (err) {
+        errors.push(`${chosen}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
-    return {
-      id: `chatcmpl-m365-${Date.now()}`,
-      object: 'chat.completion',
-      created: Math.floor(Date.now() / 1000),
-      model: `${chosen}${spec.subModel ? `:${spec.subModel}` : ''}`,
-      choices: [
-        {
-          index: 0,
-          message: { role: 'assistant', content },
-          finish_reason: 'stop',
-        },
-      ],
-    };
+    throw new Error(errors.join(' | '));
   });
 
   cliQueueTail = job.catch(() => {});
