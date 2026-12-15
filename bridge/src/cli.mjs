@@ -96,7 +96,13 @@ export async function runCli(argv = process.argv.slice(2)) {
   if (group === 'relay') {
     const port = flags.port ? Number(flags.port) : DEFAULT_RELAY_PORT;
     const relay = await startRelayServer({ port });
+    let shuttingDown = false;
     const shutdown = async () => {
+      if (shuttingDown) {
+        process.exit(1);
+      }
+      shuttingDown = true;
+      console.error("\n[m365-relay] Shutting down...");
       await relay.close();
       process.exit(0);
     };

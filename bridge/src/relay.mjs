@@ -241,14 +241,50 @@ export async function startRelayServer({
     console.error(`[m365-relay] Detected AI CLIs: ${clis.length ? clis.join(', ') : 'none'}`);
   }
 
+  let closingPromise = null;
+
   return {
     server,
     wss,
-    close: () =>
-      new Promise((resolve) => {
+    close: () => {
+      if (closingPromise) return closingPromise;
+      closingPromise = new Promise((resolve) => {
         clearInterval(heartbeat);
-        wss.close();
-        server.close(() => resolve());
-      }),
+
+        for (const [id, entry] of pendingRpc.entries()) {
+          clearTimeout(entry.timer);
+          entry.reject(new Error("Relay server shutting down"));
+          pendingRpc.delete(id);
+        }
+
+        for (const client of wss.clients) {
+          try {
+            client.terminate();
+          } catch {}
+        }
+        activeExtSocket = null;
+
+        try {
+          wss.close();
+        } catch {}
+
+        let finished = false;
+        const done = () => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(forceTimer);
+          resolve();
+        };
+
+        const forceTimer = setTimeout(done, 1500);
+        forceTimer.unref();
+
+        server.close(done);
+        if (typeof server.closeAllConnections === "function") {
+          server.closeAllConnections();
+        }
+      });
+      return closingPromise;
+    },
   };
 }
