@@ -33,6 +33,12 @@
       defaultModel: '',
       needsKey: false,
     },
+    relay: {
+      label: 'Local Relay — AI CLI Subscription (claude / codex / agy)',
+      endpoint: 'http://127.0.0.1:3865/v1/chat/completions',
+      defaultModel: 'auto',
+      needsKey: false,
+    },
     gemini: {
       label: 'Google Gemini API',
       endpoint: 'https://generativelanguage.googleapis.com/v1beta',
@@ -64,7 +70,7 @@
       needsKey: false,
     },
     custom: {
-      label: 'Custom OpenAI-Compatible / Local Relay',
+      label: 'Custom OpenAI-Compatible Endpoint',
       endpoint: 'http://127.0.0.1:3865/v1/chat/completions',
       defaultModel: 'default',
       needsKey: false,
@@ -102,6 +108,19 @@
       start: '20:00',
       end: '08:30',
       allowVipBreakthrough: true,
+    },
+    relay: {
+      enabled: false,
+      url: 'ws://127.0.0.1:3865/ws',
+    },
+    followUpHours: 2,
+    followUpReminder: true,
+    meetingAwareDnd: true,
+    digest: {
+      morningEnabled: false,
+      morningTime: '09:00',
+      eodEnabled: false,
+      eodTime: '17:30',
     },
     llm: {
       provider: 'none',
@@ -143,6 +162,11 @@
       : 'none';
     const preset = LLM_PRESETS[provider];
 
+    const followUpNum = Number(src.followUpHours);
+    const followUpHours = Number.isFinite(followUpNum)
+      ? Math.max(0.5, Math.min(72, Math.round(followUpNum * 2) / 2))
+      : PROACTIVE_DEFAULTS.followUpHours;
+
     return {
       enabled: src.enabled !== undefined ? Boolean(src.enabled) : PROACTIVE_DEFAULTS.enabled,
       notifyP0: src.notifyP0 !== undefined ? Boolean(src.notifyP0) : PROACTIVE_DEFAULTS.notifyP0,
@@ -168,6 +192,28 @@
           src.quietHours?.allowVipBreakthrough !== undefined
             ? Boolean(src.quietHours.allowVipBreakthrough)
             : PROACTIVE_DEFAULTS.quietHours.allowVipBreakthrough,
+      },
+      relay: {
+        enabled:
+          src.relay?.enabled !== undefined
+            ? Boolean(src.relay.enabled)
+            : PROACTIVE_DEFAULTS.relay.enabled,
+        url: String(src.relay?.url || PROACTIVE_DEFAULTS.relay.url).trim(),
+      },
+      followUpHours,
+      followUpReminder:
+        src.followUpReminder !== undefined
+          ? Boolean(src.followUpReminder)
+          : PROACTIVE_DEFAULTS.followUpReminder,
+      meetingAwareDnd:
+        src.meetingAwareDnd !== undefined
+          ? Boolean(src.meetingAwareDnd)
+          : PROACTIVE_DEFAULTS.meetingAwareDnd,
+      digest: {
+        morningEnabled: Boolean(src.digest?.morningEnabled),
+        morningTime: String(src.digest?.morningTime || PROACTIVE_DEFAULTS.digest.morningTime),
+        eodEnabled: Boolean(src.digest?.eodEnabled),
+        eodTime: String(src.digest?.eodTime || PROACTIVE_DEFAULTS.digest.eodTime),
       },
       llm: {
         provider,

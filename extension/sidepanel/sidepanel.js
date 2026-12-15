@@ -1,28 +1,21 @@
 (() => {
-  const { LLM_PRESETS, PROACTIVE_DEFAULTS, normalizeProactiveConfig } = globalThis.M365LiteConfig;
+  const { LLM_PRESETS, normalizeProactiveConfig } = globalThis.M365LiteConfig;
 
   let currentFilter = 'active';
-  let state = { items: [], status: null, config: normalizeProactiveConfig(PROACTIVE_DEFAULTS) };
+  let state = { items: [], status: null, config: null, digest: null };
   let toastTimer = null;
 
   const viewInbox = document.getElementById('view-inbox');
   const viewSettings = document.getElementById('view-settings');
   const itemListEl = document.getElementById('item-list');
+  const digestPanelEl = document.getElementById('digest-panel');
   const emptyStateEl = document.getElementById('empty-state');
   const doneToolbarEl = document.getElementById('done-toolbar');
   const alertBannerEl = document.getElementById('alert-banner');
   const toastEl = document.getElementById('toast');
 
   function sendBg(msg) {
-    return new Promise((resolve) => {
-      chrome.runtime.sendMessage(msg, (res) => {
-        if (chrome.runtime.lastError) {
-          resolve({ ok: false, error: chrome.runtime.lastError.message });
-          return;
-        }
-        resolve(res || {});
-      });
-    });
+    return chrome.runtime.sendMessage(msg);
   }
 
   function showToast(text) {
@@ -30,24 +23,6 @@
     toastEl.classList.add('visible');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 2400);
-  }
-
-  function formatRelativeTime(ts) {
-    if (!ts) return '';
-    const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-    if (diffSec < 60) return 'just now';
-    const mins = Math.floor(diffSec / 60);
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    return `${Math.floor(hrs / 24)}d ago`;
-  }
-
-  function parseListInput(raw) {
-    return String(raw || '')
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
   }
 
   function escapeHtml(str) {
@@ -58,35 +33,76 @@
       .replace(/"/g, '&quot;');
   }
 
+  function formatRelativeTime(ts) {
+    if (!ts) return '';
+    const diff = Math.max(0, Date.now() - ts);
+    const min = Math.floor(diff / 60_000);
+    if (min < 1) return 'just now';
+    if (min < 60) return `${min}m ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr}h ago`;
+    return `${Math.floor(hr / 24)}d ago`;
+  }
+
+  function parseListInput(text) {
+    return String(text || '')
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+
   function renderHeader() {
-    const st = state.status;
-    if (!st) return;
+    const s = state.status;
+    if (!s) return;
 
     const chipTeams = document.getElementById('chip-teams');
     const chipOutlook = document.getElementById('chip-outlook');
+    const chipRelay = document.getElementById('chip-relay');
+    const chipMeeting = document.getElementById('chip-meeting');
     const chipLlm = document.getElementById('chip-llm');
 
-    chipTeams.classList.toggle('on', Boolean(st.teamsOpen));
-    chipTeams.textContent = st.teamsOpen ? 'Teams ●' : 'Teams ○';
+    chipTeams.className = `chip ${s.teamsOpen ? 'on' : 'off'}`;
+    chipOutlook.className = `chip ${s.outlookOpen ? 'on' : 'off'}`;
 
-    chipOutlook.classList.toggle('on', Boolean(st.outlookOpen));
-    chipOutlook.textContent = st.outlookOpen ? 'Outlook ●' : 'Outlook ○';
+    if (s.relay?.enabled || s.relay?.connected) {
+      chipRelay.classList.remove('hidden');
+      chipRelay.className = `chip ${s.relay.connected ? 'on' : 'off'}`;
+      chipRelay.textContent = s.relay.connected ? 'Relay' : 'Relay off';
+      chipRelay.title = s.relay.connected
+        ? `Connected to Local Relay (CLIs: ${(s.relay.installedClis || []).join(', ') || 'none'})`
+        : s.relay.lastError || 'Local Relay disconnected (run: m365-lite relay)';
+    } else {
+      chipRelay.classList.add('hidden');
+    }
 
-    const preset = LLM_PRESETS[st.provider] || LLM_PRESETS.none;
-    chipLlm.textContent =
-      st.provider === 'none'
-        ? 'Rules Only'
-        : `${st.provider}${st.model ? ` · ${st.model.split('/').pop()}` : ''}`;
-    chipLlm.title = preset.label;
+    if (s.activeMeeting) {
+      chipMeeting.classList.remove('hidden');
+      chipMeeting.textContent = 'In Meeting';
+      chipMeeting.title = `Meeting-Aware Quiet Mode: ${s.activeMeeting.title} (${s.activeMeeting.timeLabel || ''})`;
+    } else {
+      chipMeeting.classList.add('hidden');
+    }
 
-    if (!st.enabled) {
-      alertBannerEl.textContent = 'Proactive Agent is paused. Enable it in Settings (⚙).';
+    if (s.provider && s.provider !== 'none') {
+      const label = s.provider === 'relay' ? `Relay:${s.model || 'auto'}` : s.model || s.provider;
+      chipLlm.textContent = label.slice(0, 22);
+      chipLlm.title = `LLM: ${s.provider} (${s.model || 'default'})`;
+    } else {
+      chipLlm.textContent = 'Rules Only';
+      chipLlm.title = 'Offline rules-only mode (configure an LLM in Settings)';
+    }
+
+    if (!s.enabled) {
+      alertBannerEl.textContent = 'Proactive Agent is paused. Open ⚙ Settings to enable it.';
       alertBannerEl.classList.remove('hidden');
-    } else if (st.lastLlmError?.message) {
-      alertBannerEl.textContent = `LLM fallback to rules: ${st.lastLlmError.message}`;
+    } else if (s.lastLlmError?.message) {
+      alertBannerEl.textContent = `LLM fallback to rules: ${s.lastLlmError.message}`;
       alertBannerEl.classList.remove('hidden');
-    } else if (st.quietHoursActive) {
-      alertBannerEl.textContent = 'Quiet Hours active — OS popups paused (items still collected here).';
+    } else if (s.activeMeeting) {
+      alertBannerEl.textContent = `📅 In meeting "${s.activeMeeting.title}" — non-VIP popups paused until meeting ends.`;
+      alertBannerEl.classList.remove('hidden');
+    } else if (s.quietHoursActive) {
+      alertBannerEl.textContent = '🌙 Quiet Hours active — non-VIP OS popups are suppressed.';
       alertBannerEl.classList.remove('hidden');
     } else {
       alertBannerEl.classList.add('hidden');
@@ -103,12 +119,97 @@
     document.getElementById('cnt-p1').textContent = String(
       active.filter((i) => i.priority === 'P1').length
     );
+    document.getElementById('cnt-followups').textContent = String(
+      active.filter((i) => i.followUpDue).length
+    );
     document.getElementById('cnt-snoozed').textContent = String(
       items.filter((i) => i.status === 'snoozed').length
     );
     document.getElementById('cnt-done').textContent = String(
       items.filter((i) => i.status === 'done').length
     );
+  }
+
+  function renderDigestPanel() {
+    const d = state.digest;
+    if (!d) return;
+
+    document.getElementById('kpi-p0').textContent = String(d.counts?.p0 || 0);
+    document.getElementById('kpi-p1').textContent = String(d.counts?.p1 || 0);
+    document.getElementById('kpi-overdue').textContent = String(d.counts?.overdue || 0);
+    document.getElementById('kpi-meetings').textContent = String(d.counts?.meetings || 0);
+
+    const aiBody = document.getElementById('digest-ai-body');
+    if (d.aiSummary && d.aiSummary.summary) {
+      const hl = (d.aiSummary.highlights || [])
+        .map((h) => `<li>${escapeHtml(h)}</li>`)
+        .join('');
+      const acts = (d.aiSummary.nextActions || [])
+        .map((a) => `<li>${escapeHtml(a)}</li>`)
+        .join('');
+      aiBody.innerHTML = `
+        <div class="digest-headline">${escapeHtml(d.aiSummary.headline || 'Executive Briefing')}</div>
+        <div>${escapeHtml(d.aiSummary.summary)}</div>
+        ${hl ? `<div class="digest-section-title">Highlights</div><ul class="digest-bullets">${hl}</ul>` : ''}
+        ${acts ? `<div class="digest-section-title">Next Actions</div><ul class="digest-bullets">${acts}</ul>` : ''}
+        <div class="hint">Generated ${escapeHtml(formatRelativeTime(d.aiSummary.generatedAt))} via ${escapeHtml(d.aiSummary.provider || 'LLM')}</div>
+      `;
+    } else {
+      const hasLlm = state.config?.llm?.provider && state.config.llm.provider !== 'none';
+      aiBody.innerHTML = `<p class="hint">${
+        hasLlm
+          ? 'Click "✦ AI Summary" to generate a Morning/EOD executive briefing.'
+          : 'Configure an LLM provider (or Local Relay CLI) in ⚙ Settings to enable AI Executive Summary.'
+      }</p>`;
+    }
+
+    const meetingsList = document.getElementById('digest-meetings-list');
+    const meetings = d.meetings || [];
+    if (meetings.length === 0) {
+      meetingsList.innerHTML =
+        '<p class="hint">No meetings captured yet. Open Outlook Calendar tab once to sync today\'s schedule.</p>';
+    } else {
+      meetingsList.innerHTML = meetings
+        .map(
+          (m) => `
+          <div class="digest-row">
+            <div class="digest-row-main">
+              <div class="digest-row-title">${escapeHtml(m.title)}</div>
+              <div class="digest-row-sub">${escapeHtml(m.timeLabel || m.rawDetails || '')}</div>
+            </div>
+          </div>`
+        )
+        .join('');
+    }
+
+    const topList = document.getElementById('digest-top-list');
+    const topItems = d.topItems || [];
+    if (topItems.length === 0) {
+      topList.innerHTML = '<p class="hint">No active priority items.</p>';
+    } else {
+      topList.innerHTML = '';
+      for (const item of topItems) {
+        const pClass = item.priority === 'P0' ? 'p0' : item.priority === 'P1' ? 'p1' : 'p2';
+        const row = document.createElement('div');
+        row.className = 'digest-row';
+        row.innerHTML = `
+          <div class="digest-row-main">
+            <div class="digest-row-title">
+              <span class="badge ${pClass}">${escapeHtml(item.priority)}</span>
+              ${item.followUpDue ? `<span class="badge warn">⏰ ${escapeHtml(String(item.followUpOverdueHours))}h</span>` : ''}
+              ${escapeHtml(item.title)}
+            </div>
+            <div class="digest-row-sub">${escapeHtml(item.summary || '')}</div>
+          </div>
+          <button class="btn small" type="button">Open</button>
+        `;
+        row.querySelector('button').addEventListener('click', async () => {
+          const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
+          if (!res.ok) showToast(res.error || 'Could not open item');
+        });
+        topList.appendChild(row);
+      }
+    }
   }
 
   function filterItems() {
@@ -120,6 +221,8 @@
       filtered = items.filter((i) => i.status === 'active' && i.priority !== 'noise');
     } else if (currentFilter === 'P0' || currentFilter === 'P1') {
       filtered = items.filter((i) => i.status === 'active' && i.priority === currentFilter);
+    } else if (currentFilter === 'followups') {
+      filtered = items.filter((i) => i.status === 'active' && i.followUpDue);
     } else if (currentFilter === 'snoozed') {
       filtered = items.filter((i) => i.status === 'snoozed');
     } else if (currentFilter === 'done') {
@@ -129,9 +232,12 @@
     }
 
     return filtered.sort((a, b) => {
-      if (currentFilter === 'active') {
+      if (currentFilter === 'active' || currentFilter === 'followups') {
         const diff = (rank[b.priority] || 0) - (rank[a.priority] || 0);
         if (diff !== 0) return diff;
+      }
+      if (currentFilter === 'followups') {
+        return (a.updatedAt || 0) - (b.updatedAt || 0); // Oldest overdue first
       }
       return (b.updatedAt || 0) - (a.updatedAt || 0);
     });
@@ -141,12 +247,25 @@
     renderHeader();
     renderCounts();
 
+    const isDigest = currentFilter === 'digest';
+    digestPanelEl.classList.toggle('hidden', !isDigest);
+    itemListEl.classList.toggle('hidden', isDigest);
     doneToolbarEl.classList.toggle('hidden', currentFilter !== 'done');
-    const visible = filterItems();
 
+    if (isDigest) {
+      emptyStateEl.classList.add('hidden');
+      renderDigestPanel();
+      return;
+    }
+
+    const visible = filterItems();
     itemListEl.innerHTML = '';
     if (visible.length === 0) {
       emptyStateEl.classList.remove('hidden');
+      document.getElementById('empty-desc').textContent =
+        currentFilter === 'followups'
+          ? 'No overdue unreplied items right now.'
+          : 'Keep your Teams or Outlook Web tab open — incoming unread messages will be triaged here automatically.';
       return;
     }
     emptyStateEl.classList.add('hidden');
@@ -171,6 +290,8 @@
             <span class="badge src">${item.source === 'teams' ? 'Teams' : 'Outlook'}</span>
             ${item.isVip ? '<span class="badge vip">VIP</span>' : ''}
             ${item.mentioned ? '<span class="badge p0">@mention</span>' : ''}
+            ${item.followUpDue ? `<span class="badge warn">⏰ ${escapeHtml(String(item.followUpOverdueHours))}h</span>` : ''}
+            ${item.missedDuringMeeting ? '<span class="badge meeting">📅 In Meeting</span>' : ''}
           </div>
           <span class="time">${escapeHtml(formatRelativeTime(item.updatedAt))}${escapeHtml(snoozeInfo)}</span>
         </div>
@@ -230,7 +351,7 @@
             showToast('Draft updated');
             await refresh();
           } else {
-            showToast(res.error || 'LLM draft failed');
+            showToast(res.error || 'Draft generation failed');
           }
         });
       }
@@ -284,12 +405,23 @@
     document.getElementById('cfg-watchTeams').checked = c.watchTeams;
     document.getElementById('cfg-watchOutlook').checked = c.watchOutlook;
 
+    document.getElementById('cfg-relay-enabled').checked = c.relay.enabled;
+    document.getElementById('cfg-relay-url').value = c.relay.url;
+
     document.getElementById('cfg-llm-provider').value = c.llm.provider;
     document.getElementById('cfg-llm-endpoint').value = c.llm.endpoint;
     document.getElementById('cfg-llm-model').value = c.llm.model;
     document.getElementById('cfg-llm-apikey').value = c.llm.apiKey;
     document.getElementById('cfg-replyLanguage').value = c.replyLanguage;
     document.getElementById('cfg-llm-instructions').value = c.llm.customInstructions;
+
+    document.getElementById('cfg-followup-hours').value = String(c.followUpHours);
+    document.getElementById('cfg-followup-reminder').checked = c.followUpReminder;
+    document.getElementById('cfg-meeting-dnd').checked = c.meetingAwareDnd;
+    document.getElementById('cfg-digest-morning').checked = c.digest.morningEnabled;
+    document.getElementById('cfg-digest-morning-time').value = c.digest.morningTime;
+    document.getElementById('cfg-digest-eod').checked = c.digest.eodEnabled;
+    document.getElementById('cfg-digest-eod-time').value = c.digest.eodTime;
 
     document.getElementById('cfg-vipList').value = c.vipList.join('\n');
     document.getElementById('cfg-urgentKeywords').value = c.urgentKeywords.join(', ');
@@ -315,6 +447,19 @@
       vipList: parseListInput(document.getElementById('cfg-vipList').value),
       urgentKeywords: parseListInput(document.getElementById('cfg-urgentKeywords').value),
       mutedRooms: parseListInput(document.getElementById('cfg-mutedRooms').value),
+      relay: {
+        enabled: document.getElementById('cfg-relay-enabled').checked,
+        url: document.getElementById('cfg-relay-url').value.trim() || 'ws://127.0.0.1:3865/ws',
+      },
+      followUpHours: Number(document.getElementById('cfg-followup-hours').value) || 2,
+      followUpReminder: document.getElementById('cfg-followup-reminder').checked,
+      meetingAwareDnd: document.getElementById('cfg-meeting-dnd').checked,
+      digest: {
+        morningEnabled: document.getElementById('cfg-digest-morning').checked,
+        morningTime: document.getElementById('cfg-digest-morning-time').value || '09:00',
+        eodEnabled: document.getElementById('cfg-digest-eod').checked,
+        eodTime: document.getElementById('cfg-digest-eod-time').value || '17:30',
+      },
       quietHours: {
         enabled: document.getElementById('cfg-quiet-enabled').checked,
         start: document.getElementById('cfg-quiet-start').value || '20:00',
@@ -354,6 +499,7 @@
     if (open) {
       populateSettingsForm(state.config);
       document.getElementById('test-llm-result').textContent = '';
+      document.getElementById('relay-probe-result').textContent = '';
     }
   }
 
@@ -398,6 +544,48 @@
   });
   document.getElementById('btn-empty-outlook').addEventListener('click', () => {
     chrome.tabs.create({ url: 'https://outlook.cloud.microsoft/mail/' });
+  });
+
+  document.getElementById('btn-gen-digest').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = 'Generating...';
+    const res = await sendBg({ type: 'M365_GENERATE_DIGEST_AI' });
+    btn.disabled = false;
+    btn.textContent = '✦ AI Summary';
+    if (res && res.ok) {
+      showToast('Executive summary updated');
+      await refresh();
+    } else {
+      showToast(res?.error || 'Could not generate AI summary');
+    }
+  });
+
+  document.getElementById('btn-probe-relay').addEventListener('click', async () => {
+    const url = document.getElementById('cfg-relay-url').value.trim();
+    const resEl = document.getElementById('relay-probe-result');
+    resEl.className = 'test-result';
+    resEl.textContent = 'Checking...';
+    const res = await sendBg({ type: 'M365_PROBE_RELAY', url });
+    if (res && res.ok) {
+      resEl.classList.add('ok');
+      const clis = (res.installedClis || []).join(', ') || 'none';
+      resEl.textContent = `Online · CLIs: ${clis}`;
+    } else {
+      resEl.classList.add('err');
+      resEl.textContent = res?.error || 'Offline';
+    }
+  });
+
+  document.getElementById('btn-use-relay-llm').addEventListener('click', () => {
+    const preset = LLM_PRESETS.relay;
+    document.getElementById('cfg-relay-enabled').checked = true;
+    document.getElementById('cfg-llm-provider').value = 'relay';
+    document.getElementById('cfg-llm-endpoint').value = preset.endpoint;
+    document.getElementById('cfg-llm-model').value = preset.defaultModel;
+    document.getElementById('cfg-llm-apikey').value = '';
+    toggleLlmFieldsVisibility();
+    showToast('Switched LLM to Local Relay CLI (save to apply)');
   });
 
   document.getElementById('cfg-llm-provider').addEventListener('change', (e) => {

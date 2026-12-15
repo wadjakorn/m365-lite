@@ -17,6 +17,7 @@ import {
   listCalendarEvents,
   createOrDraftCalendarEvent,
 } from './outlook-calendar.mjs';
+import { tryExtensionRpc } from './relay-client.mjs';
 
 function ok(data) {
   return {
@@ -40,21 +41,32 @@ function fail(err) {
   };
 }
 
+async function runWithRelayFallback(method, params, playwrightFallback) {
+  const relayed = await tryExtensionRpc(method, params);
+  if (relayed.used) {
+    return { _transport: 'extension-relay', ...relayed.data };
+  }
+  const result = await playwrightFallback();
+  return { _transport: 'playwright', ...result };
+}
+
 export async function startMcpServer({ headless = true } = {}) {
   const session = new M365BrowserSession({ headless, keepAlive: true });
 
   const server = new McpServer({
     name: 'm365-lite',
-    version: '1.0.0',
+    version: '2.0.0',
   });
 
   server.tool(
     'm365_status',
-    'Check whether the persistent browser profile is signed in to Microsoft Teams and Outlook Web.',
+    'Check whether Microsoft Teams and Outlook Web are connected (via Chrome Extension Relay if active, or persistent Playwright profile).',
     {},
     async () => {
       try {
-        return ok(await session.checkStatus());
+        return ok(
+          await runWithRelayFallback('m365_status', {}, () => session.checkStatus())
+        );
       } catch (err) {
         return fail(err);
       }
@@ -70,7 +82,11 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ limit, query }) => {
       try {
-        return ok(await listTeamsChats(session, { limit, query }));
+        return ok(
+          await runWithRelayFallback('teams_list_chats', { limit, query }, () =>
+            listTeamsChats(session, { limit, query })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -86,7 +102,11 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ chatName, limit }) => {
       try {
-        return ok(await readTeamsChat(session, { chatName, limit }));
+        return ok(
+          await runWithRelayFallback('teams_read_chat', { chatName, limit }, () =>
+            readTeamsChat(session, { chatName, limit })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -107,7 +127,13 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ chatName, message, confirmSend }) => {
       try {
-        return ok(await draftOrSendTeamsMessage(session, { chatName, message, confirmSend }));
+        return ok(
+          await runWithRelayFallback(
+            'teams_send_message',
+            { chatName, message, confirmSend },
+            () => draftOrSendTeamsMessage(session, { chatName, message, confirmSend })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -124,7 +150,13 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ folder, unreadOnly, limit }) => {
       try {
-        return ok(await listOutlookEmails(session, { folder, unreadOnly, limit }));
+        return ok(
+          await runWithRelayFallback(
+            'mail_list_emails',
+            { folder, unreadOnly, limit },
+            () => listOutlookEmails(session, { folder, unreadOnly, limit })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -140,7 +172,11 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ query, limit }) => {
       try {
-        return ok(await searchOutlookEmails(session, { query, limit }));
+        return ok(
+          await runWithRelayFallback('mail_search_emails', { query, limit }, () =>
+            searchOutlookEmails(session, { query, limit })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -157,7 +193,11 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ convId, query, index }) => {
       try {
-        return ok(await readOutlookEmail(session, { convId, query, index }));
+        return ok(
+          await runWithRelayFallback('mail_read_email', { convId, query, index }, () =>
+            readOutlookEmail(session, { convId, query, index })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -180,7 +220,13 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ to, cc, subject, body, confirmSend }) => {
       try {
-        return ok(await draftOrSendOutlookEmail(session, { to, cc, subject, body, confirmSend }));
+        return ok(
+          await runWithRelayFallback(
+            'mail_draft_or_send',
+            { to, cc, subject, body, confirmSend },
+            () => draftOrSendOutlookEmail(session, { to, cc, subject, body, confirmSend })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -196,7 +242,11 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ view, limit }) => {
       try {
-        return ok(await listCalendarEvents(session, { view, limit }));
+        return ok(
+          await runWithRelayFallback('calendar_list_events', { view, limit }, () =>
+            listCalendarEvents(session, { view, limit })
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -222,15 +272,20 @@ export async function startMcpServer({ headless = true } = {}) {
     async ({ title, startIso, endIso, attendees, location, body, confirmSave }) => {
       try {
         return ok(
-          await createOrDraftCalendarEvent(session, {
-            title,
-            startIso,
-            endIso,
-            attendees,
-            location,
-            body,
-            confirmSave,
-          })
+          await runWithRelayFallback(
+            'calendar_create_event',
+            { title, startIso, endIso, attendees, location, body, confirmSave },
+            () =>
+              createOrDraftCalendarEvent(session, {
+                title,
+                startIso,
+                endIso,
+                attendees,
+                location,
+                body,
+                confirmSave,
+              })
+          )
         );
       } catch (err) {
         return fail(err);
@@ -246,7 +301,11 @@ export async function startMcpServer({ headless = true } = {}) {
     },
     async ({ target }) => {
       try {
-        return ok(await session.debugDom(target));
+        return ok(
+          await runWithRelayFallback('m365_debug_dom', { target }, () =>
+            session.debugDom(target)
+          )
+        );
       } catch (err) {
         return fail(err);
       }
@@ -264,7 +323,6 @@ export async function startMcpServer({ headless = true } = {}) {
   await server.connect(transport);
 }
 
-// Allow running directly: `node src/mcp.mjs [--headed]`
 if (import.meta.url === `file://${process.argv[1]}`) {
   const headed = process.argv.includes('--headed');
   startMcpServer({ headless: !headed }).catch((err) => {

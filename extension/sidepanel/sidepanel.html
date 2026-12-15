@@ -15,6 +15,8 @@
           <div class="live-chips">
             <span id="chip-teams" class="chip off" title="Open Teams Web tab to observe">Teams</span>
             <span id="chip-outlook" class="chip off" title="Open Outlook Web tab to observe">Outlook</span>
+            <span id="chip-relay" class="chip off hidden" title="Local Relay WebSocket status">Relay</span>
+            <span id="chip-meeting" class="chip meeting hidden" title="Meeting-Aware Quiet Mode active">In Meeting</span>
             <span id="chip-llm" class="chip llm">Rules Only</span>
           </div>
         </div>
@@ -27,7 +29,7 @@
 
     <div id="alert-banner" class="banner hidden"></div>
 
-    <!-- INBOX VIEW -->
+    <!-- INBOX & DIGEST VIEW -->
     <main id="view-inbox" class="view">
       <nav class="tabs" id="filter-tabs">
         <button class="tab active" data-filter="active" type="button">
@@ -38,6 +40,12 @@
         </button>
         <button class="tab" data-filter="P1" type="button">
           Action <span id="cnt-p1" class="cnt">0</span>
+        </button>
+        <button class="tab" data-filter="followups" type="button">
+          Follow-ups <span id="cnt-followups" class="cnt warn">0</span>
+        </button>
+        <button class="tab" data-filter="digest" type="button">
+          Digest
         </button>
         <button class="tab" data-filter="snoozed" type="button">
           Snoozed <span id="cnt-snoozed" class="cnt">0</span>
@@ -51,6 +59,48 @@
         <span class="muted">Completed items</span>
         <button id="btn-clear-done" class="link-btn" type="button">Clear all done</button>
       </div>
+
+      <!-- DIGEST PANEL -->
+      <section id="digest-panel" class="digest-panel hidden">
+        <div class="kpi-grid">
+          <div class="kpi-card p0">
+            <div id="kpi-p0" class="kpi-val">0</div>
+            <div class="kpi-lbl">Urgent</div>
+          </div>
+          <div class="kpi-card p1">
+            <div id="kpi-p1" class="kpi-val">0</div>
+            <div class="kpi-lbl">Action</div>
+          </div>
+          <div class="kpi-card warn">
+            <div id="kpi-overdue" class="kpi-val">0</div>
+            <div class="kpi-lbl">Follow-ups</div>
+          </div>
+          <div class="kpi-card">
+            <div id="kpi-meetings" class="kpi-val">0</div>
+            <div class="kpi-lbl">Meetings</div>
+          </div>
+        </div>
+
+        <div class="panel digest-ai-box">
+          <div class="digest-ai-head">
+            <h3>Executive Briefing</h3>
+            <button id="btn-gen-digest" class="btn primary small" type="button">✦ AI Summary</button>
+          </div>
+          <div id="digest-ai-body" class="digest-ai-body">
+            <p class="hint">Click "✦ AI Summary" to generate a Morning/EOD executive briefing using your configured LLM or Local Relay CLI subscription.</p>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h3>Today's Calendar</h3>
+          <div id="digest-meetings-list" class="digest-list"></div>
+        </div>
+
+        <div class="panel">
+          <h3>Top Priority Items</h3>
+          <div id="digest-top-list" class="digest-list"></div>
+        </div>
+      </section>
 
       <section id="item-list" class="item-list"></section>
 
@@ -103,21 +153,42 @@
         </section>
 
         <section class="panel">
+          <h3>Local Relay (Zero-Playwright MCP + AI CLI Subscription)</h3>
+          <p class="hint">
+            Run <code>m365-lite relay</code> locally to reuse your <code>claude</code> / <code>codex</code> / <code>agy</code> CLI subscriptions (no API key needed) and let MCP/CLI talk directly to your open Chrome tabs.
+          </p>
+          <label class="toggle-row">
+            <span>Connect Extension WebSocket to Local Relay</span>
+            <input id="cfg-relay-enabled" type="checkbox" />
+          </label>
+          <label class="field">
+            <span>Relay WebSocket URL (localhost only)</span>
+            <input id="cfg-relay-url" type="url" placeholder="ws://127.0.0.1:3865/ws" />
+          </label>
+          <div class="test-row">
+            <button id="btn-probe-relay" class="btn ghost small" type="button">Check Local Relay</button>
+            <button id="btn-use-relay-llm" class="btn ghost small" type="button">Use Relay CLI as LLM</button>
+            <span id="relay-probe-result" class="test-result"></span>
+          </div>
+        </section>
+
+        <section class="panel">
           <h3>LLM Provider (Flexible · Local Only)</h3>
           <p class="hint">
-            API keys are stored only in local device storage (never synced). Choose "Rules Only" for 100% offline triage.
+            API keys are stored only in local device storage (never synced). Choose "Rules Only" for 100% offline triage, or "Local Relay" to use your installed AI CLI subscription.
           </p>
 
           <label class="field">
             <span>Provider</span>
             <select id="cfg-llm-provider">
               <option value="none">Rules Only (Offline, No LLM)</option>
+              <option value="relay">Local Relay — AI CLI Subscription (claude / codex / agy)</option>
               <option value="gemini">Google Gemini API</option>
               <option value="openai">OpenAI API</option>
               <option value="anthropic">Anthropic Claude API</option>
               <option value="openrouter">OpenRouter API</option>
               <option value="ollama">Ollama (Local)</option>
-              <option value="custom">Custom OpenAI-Compatible / Local Relay</option>
+              <option value="custom">Custom OpenAI-Compatible Endpoint</option>
             </select>
           </label>
 
@@ -128,12 +199,12 @@
             </label>
 
             <label class="field">
-              <span>Model</span>
-              <input id="cfg-llm-model" type="text" placeholder="gemini-2.5-flash" />
+              <span>Model (for Local Relay: auto, claude, codex, or agy)</span>
+              <input id="cfg-llm-model" type="text" placeholder="auto" />
             </label>
 
             <label class="field">
-              <span>API Key (leave blank for Ollama / Local)</span>
+              <span>API Key (leave blank for Local Relay / Ollama)</span>
               <div class="secret-row">
                 <input id="cfg-llm-apikey" type="password" placeholder="Optional for local models" autocomplete="off" />
                 <button id="btn-toggle-key" class="btn ghost small" type="button">Show</button>
@@ -158,6 +229,47 @@
               <button id="btn-test-llm" class="btn ghost" type="button">Test LLM Connection</button>
               <span id="test-llm-result" class="test-result"></span>
             </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>Smart Proactive (Follow-ups, Meetings &amp; Digest)</h3>
+          <div class="time-grid">
+            <label class="field">
+              <span>Follow-up overdue after (hours)</span>
+              <input id="cfg-followup-hours" type="number" min="0.5" max="72" step="0.5" value="2" />
+            </label>
+            <div class="field-spacer">
+              <label class="toggle-row compact">
+                <span>Follow-up reminder</span>
+                <input id="cfg-followup-reminder" type="checkbox" />
+              </label>
+            </div>
+          </div>
+
+          <label class="toggle-row">
+            <span>Meeting-Aware Quiet Mode (pause popups during Outlook meetings + Post-Meeting Catch-up)</span>
+            <input id="cfg-meeting-dnd" type="checkbox" />
+          </label>
+
+          <div class="time-grid">
+            <label class="toggle-row compact">
+              <span>Morning Briefing</span>
+              <input id="cfg-digest-morning" type="checkbox" />
+            </label>
+            <label class="field">
+              <input id="cfg-digest-morning-time" type="time" value="09:00" />
+            </label>
+          </div>
+
+          <div class="time-grid">
+            <label class="toggle-row compact">
+              <span>End-of-Day Digest</span>
+              <input id="cfg-digest-eod" type="checkbox" />
+            </label>
+            <label class="field">
+              <input id="cfg-digest-eod-time" type="time" value="17:30" />
+            </label>
           </div>
         </section>
 

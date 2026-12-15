@@ -1,7 +1,7 @@
 {
   "name": "m365-lite-bridge",
-  "version": "1.0.0",
-  "description": "Local Browser Bridge CLI & MCP Server for Microsoft Teams Chat, Outlook Mail, and Outlook Calendar (no IT admin consent required)",
+  "version": "2.0.0",
+  "description": "Local Browser Bridge CLI, MCP Server & Extension Relay (CLI Subscription LLM + Zero-Playwright MCP) for Microsoft Teams and Outlook",
   "type": "module",
   "bin": {
     "m365-lite": "./bin/m365-lite.mjs"
@@ -9,12 +9,14 @@
   "scripts": {
     "cli": "node ./bin/m365-lite.mjs",
     "mcp": "node ./src/mcp.mjs",
+    "relay": "node ./bin/m365-lite.mjs relay",
     "login": "node ./bin/m365-lite.mjs login",
     "status": "node ./bin/m365-lite.mjs status"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
     "playwright-core": "^1.52.0",
+    "ws": "^8.23.2",
     "zod": "^3.25.0"
   }
 }

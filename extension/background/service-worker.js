@@ -1,28 +1,46 @@
+// M365 Lite Proactive Agent — MV3 Background Service Worker (Phase 2A + 2B)
+
 import {
-  getAllTriageItems,
-  getTriageItem,
-  putTriageItem,
-  deleteTriageItem,
   clearItemsByStatus,
+  deleteTriageItem,
+  getAllTriageItems,
+  getMeta,
+  getTriageItem,
   hasSeenEvent,
   markSeenEvent,
   pruneSeenEvents,
-  getMeta,
+  putTriageItem,
   setMeta,
 } from './db.js';
+import { enrichWithLlm, generateDigestSummary, testLlmConnection } from './llm.js';
 import {
-  loadProactiveConfig,
-  saveProactiveConfig,
-  makeFingerprint,
-  isQuietHoursNow,
+  getRelayState,
+  probeRelayHealth,
+  syncRelayConnection,
+} from './relay-client.js';
+import {
+  PRIORITY_RANK,
   evaluateRules,
+  findActiveMeeting,
+  getFollowUpOverdueHours,
+  getLocalDateKey,
+  getTodaysMeetings,
+  isFollowUpDue,
+  isQuietHoursNow,
+  loadProactiveConfig,
+  makeFingerprint,
+  saveProactiveConfig,
+  shouldTriggerScheduledDigest,
 } from './rules.js';
-import { enrichWithLlm, testLlmConnection } from './llm.js';
 
-const HEARTBEAT_ALARM = 'm365-proactive-heartbeat';
-const PRUNE_ALARM = 'm365-proactive-prune';
-const NOTIFY_COOLDOWN_MS = 2 * 60 * 1000;
-const TEAMS_URL_PATTERNS = ['https://teams.cloud.microsoft/*', 'https://teams.microsoft.com/*'];
+const HEARTBEAT_ALARM = 'm365_proactive_heartbeat';
+const PRUNE_ALARM = 'm365_proactive_prune';
+const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
+
+const TEAMS_URL_PATTERNS = [
+  'https://teams.cloud.microsoft/*',
+  'https://teams.microsoft.com/*',
+];
 const OUTLOOK_URL_PATTERNS = [
   'https://outlook.cloud.microsoft/*',
   'https://outlook.office.com/*',
@@ -30,16 +48,14 @@ const OUTLOOK_URL_PATTERNS = [
   'https://outlook.live.com/*',
 ];
 
-const PRIORITY_RANK = { P0: 3, P1: 2, P2: 1, noise: 0 };
-
 async function ensureAlarms() {
-  const existingHeartbeat = await chrome.alarms.get(HEARTBEAT_ALARM);
-  if (!existingHeartbeat) {
+  const existing = await chrome.alarms.getAll();
+  const names = new Set(existing.map((a) => a.name));
+  if (!names.has(HEARTBEAT_ALARM)) {
     chrome.alarms.create(HEARTBEAT_ALARM, { periodInMinutes: 1 });
   }
-  const existingPrune = await chrome.alarms.get(PRUNE_ALARM);
-  if (!existingPrune) {
-    chrome.alarms.create(PRUNE_ALARM, { periodInMinutes: 360 });
+  if (!names.has(PRUNE_ALARM)) {
+    chrome.alarms.create(PRUNE_ALARM, { periodInMinutes: 180 });
   }
 }
 
@@ -53,13 +69,19 @@ async function findM365Tabs() {
 
 async function protectOpenTabs() {
   const config = await loadProactiveConfig();
-  if (!config.protectTabs) return;
+  if (!config.enabled || !config.protectTabs) return;
+
   const { teamsTabs, outlookTabs } = await findM365Tabs();
   for (const tab of [...teamsTabs, ...outlookTabs]) {
     if (tab.id && tab.autoDiscardable !== false) {
       chrome.tabs.update(tab.id, { autoDiscardable: false }).catch(() => {});
     }
   }
+}
+
+async function getStoredMeetings() {
+  const snap = await getMeta('calendarSnapshot', null);
+  return Array.isArray(snap?.events) ? snap.events : [];
 }
 
 async function updateBadge() {
@@ -72,28 +94,38 @@ async function updateBadge() {
   const items = await getAllTriageItems();
   const active = items.filter((i) => i.status === 'active' && i.priority !== 'noise');
   const p0Count = active.filter((i) => i.priority === 'P0').length;
-  const actionableCount = active.filter((i) => i.priority === 'P0' || i.priority === 'P1').length;
+  const p1Count = active.filter((i) => i.priority === 'P1').length;
+  const count = p0Count + p1Count;
 
-  if (p0Count > 0) {
-    await chrome.action.setBadgeBackgroundColor({ color: '#ef4444' });
-    await chrome.action.setBadgeText({ text: String(p0Count > 99 ? '99+' : p0Count) });
-  } else if (actionableCount > 0) {
-    await chrome.action.setBadgeBackgroundColor({ color: '#6366f1' });
-    await chrome.action.setBadgeText({ text: String(actionableCount > 99 ? '99+' : actionableCount) });
-  } else {
+  if (count === 0) {
     await chrome.action.setBadgeText({ text: '' });
+    return;
   }
+
+  await chrome.action.setBadgeText({ text: count > 99 ? '99+' : String(count) });
+  await chrome.action.setBadgeBackgroundColor({
+    color: p0Count > 0 ? '#dc2626' : '#5b5fc7',
+  });
 }
 
 function broadcastInboxUpdated() {
   chrome.runtime.sendMessage({ type: 'M365_INBOX_UPDATED' }).catch(() => {
-    // No side panel open — expected
+    // Side panel might be closed
   });
+}
+
+async function getSuppressionContext(config) {
+  const quiet = isQuietHoursNow(config.quietHours);
+  let activeMeeting = null;
+  if (config.meetingAwareDnd) {
+    const meetings = await getStoredMeetings();
+    activeMeeting = findActiveMeeting(meetings);
+  }
+  return { quiet, activeMeeting };
 }
 
 async function maybeNotify(item, config, isEscalated, isBaseline) {
   if (isBaseline) return;
-  if (!config.enabled) return;
   if (item.status !== 'active') return;
 
   const wantsNotify =
@@ -101,9 +133,20 @@ async function maybeNotify(item, config, isEscalated, isBaseline) {
     (item.priority === 'P1' && config.notifyP1);
   if (!wantsNotify) return;
 
-  if (isQuietHoursNow(config.quietHours)) {
+  const { quiet, activeMeeting } = await getSuppressionContext(config);
+
+  if (quiet) {
     const canBreak = item.priority === 'P0' && item.isVip && config.quietHours.allowVipBreakthrough;
     if (!canBreak) return;
+  }
+
+  if (activeMeeting) {
+    const canBreak = item.priority === 'P0' && item.isVip;
+    if (!canBreak) {
+      item.missedDuringMeeting = activeMeeting.title || 'Meeting';
+      await putTriageItem(item);
+      return;
+    }
   }
 
   const now = Date.now();
@@ -148,11 +191,9 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
     if (event.source === 'teams' && !config.watchTeams) continue;
     if (event.source === 'outlook' && !config.watchOutlook) continue;
 
-    // Only ingest unread items unless already tracked
     const itemId = `${event.source}:${event.roomId}`;
     const existing = await getTriageItem(itemId);
 
-    // If item was previously active/unread and is now marked read in Teams/Outlook, auto-resolve if preview unchanged
     if (!event.unread) {
       if (existing && existing.status === 'active' && existing.preview === event.preview) {
         existing.unread = false;
@@ -169,7 +210,6 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
 
     const ruleResult = evaluateRules(event, config);
 
-    // Skip LLM for muted/noise or baseline flood beyond cap
     let triage = { ...ruleResult, llmUsed: false, llmError: null };
     const shouldCallLlm =
       config.llm.provider !== 'none' &&
@@ -198,7 +238,6 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
       });
     }
 
-    // If snoozed and not escalated to P0, keep snoozed; otherwise resurface as active
     let nextStatus = 'active';
     let snoozeUntil = null;
     if (triage.isMuted || triage.priority === 'noise') {
@@ -232,6 +271,9 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
       createdAt: existing?.createdAt || now,
       updatedAt: now,
       lastNotifiedAt: existing?.lastNotifiedAt || 0,
+      repliedAt: null,
+      followUpNotifiedAt: 0,
+      missedDuringMeeting: existing?.missedDuringMeeting || null,
     };
 
     await putTriageItem(item);
@@ -272,6 +314,189 @@ async function wakeSnoozedItems() {
     broadcastInboxUpdated();
   }
   return woke;
+}
+
+// Phase 2B: Unreplied Follow-up Tracker
+async function checkOverdueFollowUps(config) {
+  if (!config.enabled || !config.followUpReminder) return 0;
+  const { quiet, activeMeeting } = await getSuppressionContext(config);
+  if (quiet || activeMeeting) return 0;
+
+  const now = Date.now();
+  const items = await getAllTriageItems();
+  const overdueToNotify = items.filter(
+    (item) => isFollowUpDue(item, config, now) && !item.followUpNotifiedAt
+  );
+  if (overdueToNotify.length === 0) return 0;
+
+  for (const item of overdueToNotify) {
+    item.followUpNotifiedAt = now;
+    await putTriageItem(item);
+  }
+
+  const top = overdueToNotify[0];
+  const hrs = getFollowUpOverdueHours(top, config, now);
+  const title =
+    overdueToNotify.length === 1
+      ? `⏰ Follow-up (${hrs}h) · ${top.title}`.slice(0, 100)
+      : `⏰ ${overdueToNotify.length} unreplied follow-ups (>${config.followUpHours}h)`;
+  const message =
+    overdueToNotify.length === 1
+      ? (top.summary || top.preview || 'Waiting for your reply').slice(0, 220)
+      : overdueToNotify
+          .slice(0, 3)
+          .map((i) => `• [${i.priority}] ${i.title}`)
+          .join('\n');
+
+  try {
+    chrome.notifications.create(
+      overdueToNotify.length === 1 ? `m365-item::${top.id}` : `m365-followup::${now}`,
+      {
+        type: 'basic',
+        iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+        title,
+        message,
+        priority: 1,
+        buttons: overdueToNotify.length === 1 ? [{ title: 'Open' }, { title: 'Snooze 1h' }] : undefined,
+      }
+    );
+  } catch {
+    // Ignore notification errors
+  }
+
+  broadcastInboxUpdated();
+  return overdueToNotify.length;
+}
+
+// Phase 2B: Meeting-Aware Post-Meeting Catch-up
+async function checkMeetingTransitions(config) {
+  if (!config.enabled || !config.meetingAwareDnd) return;
+  const meetings = await getStoredMeetings();
+  const activeMeeting = findActiveMeeting(meetings);
+  const prevMeeting = await getMeta('lastActiveMeeting', null);
+
+  if (activeMeeting) {
+    if (!prevMeeting || prevMeeting.id !== activeMeeting.id) {
+      await setMeta('lastActiveMeeting', {
+        id: activeMeeting.id,
+        title: activeMeeting.title,
+        endMs: activeMeeting.endMs,
+      });
+      broadcastInboxUpdated();
+    }
+    return;
+  }
+
+  if (prevMeeting) {
+    await setMeta('lastActiveMeeting', null);
+    const items = await getAllTriageItems();
+    const missed = items.filter((i) => i.status === 'active' && i.missedDuringMeeting);
+
+    if (missed.length > 0 && !isQuietHoursNow(config.quietHours)) {
+      const p0Count = missed.filter((i) => i.priority === 'P0').length;
+      const lines = missed.slice(0, 3).map((i) => `• [${i.priority}] ${i.title}`);
+      try {
+        chrome.notifications.create(`m365-catchup::${Date.now()}`, {
+          type: 'basic',
+          iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+          title: `📅 Post-Meeting Catch-up (${missed.length} new)`,
+          message:
+            (p0Count > 0 ? `${p0Count} Urgent · ` : '') +
+            `While in "${prevMeeting.title}":\n${lines.join('\n')}`,
+          priority: p0Count > 0 ? 2 : 1,
+        });
+      } catch {
+        // Ignore
+      }
+    }
+
+    for (const item of missed) {
+      item.missedDuringMeeting = null;
+      await putTriageItem(item);
+    }
+    broadcastInboxUpdated();
+  }
+}
+
+// Phase 2B: Scheduled Morning / EOD Digest notification
+async function checkScheduledDigest(config) {
+  if (!config.enabled) return;
+  const lastSent = await getMeta('lastDigestSent', {});
+  const slot = shouldTriggerScheduledDigest(config.digest, lastSent, new Date());
+  if (!slot) return;
+
+  const todayKey = getLocalDateKey(new Date());
+  await setMeta('lastDigestSent', { ...lastSent, [slot]: todayKey });
+
+  const digest = await buildDigestPayload(config);
+  const label = slot === 'morning' ? '☀️ Morning Briefing' : '🌇 End-of-Day Digest';
+  const summaryLine = `Urgent: ${digest.counts.p0} · Action: ${digest.counts.p1} · Overdue: ${digest.counts.overdue} · Meetings: ${digest.meetings.length}`;
+  const topLines = digest.topItems
+    .slice(0, 3)
+    .map((i) => `• [${i.priority}] ${i.title}`)
+    .join('\n');
+
+  try {
+    chrome.notifications.create(`m365-digest::${slot}::${todayKey}`, {
+      type: 'basic',
+      iconUrl: chrome.runtime.getURL('icons/icon128.png'),
+      title: `M365 Lite · ${label}`,
+      message: topLines ? `${summaryLine}\n${topLines}` : `${summaryLine}\nAll clear!`,
+      priority: digest.counts.p0 > 0 ? 2 : 1,
+    });
+  } catch {
+    // Ignore
+  }
+}
+
+async function buildDigestPayload(configOverride) {
+  const [config, items, meetings, cachedAiDigest] = await Promise.all([
+    configOverride ? Promise.resolve(configOverride) : loadProactiveConfig(),
+    getAllTriageItems(),
+    getStoredMeetings(),
+    getMeta('lastAiDigest', null),
+  ]);
+
+  const now = Date.now();
+  const active = items.filter((i) => i.status === 'active' && i.priority !== 'noise');
+  const p0 = active.filter((i) => i.priority === 'P0');
+  const p1 = active.filter((i) => i.priority === 'P1');
+  const overdue = active.filter((i) => isFollowUpDue(i, config, now));
+  const todaysMeetings = getTodaysMeetings(meetings, new Date(now));
+
+  const topItems = [...active]
+    .sort((a, b) => {
+      const diff = (PRIORITY_RANK[b.priority] || 0) - (PRIORITY_RANK[a.priority] || 0);
+      if (diff !== 0) return diff;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    })
+    .slice(0, 8)
+    .map((i) => ({
+      id: i.id,
+      source: i.source,
+      priority: i.priority,
+      title: i.title,
+      sender: i.sender,
+      summary: i.summary || i.preview,
+      updatedAt: i.updatedAt,
+      followUpDue: isFollowUpDue(i, config, now),
+      followUpOverdueHours: getFollowUpOverdueHours(i, config, now),
+    }));
+
+  return {
+    generatedAt: now,
+    dateKey: getLocalDateKey(new Date(now)),
+    counts: {
+      active: active.length,
+      p0: p0.length,
+      p1: p1.length,
+      overdue: overdue.length,
+      meetings: todaysMeetings.length,
+    },
+    topItems,
+    meetings: todaysMeetings,
+    aiSummary: cachedAiDigest,
+  };
 }
 
 async function triggerScanOnTabs() {
@@ -329,11 +554,10 @@ async function regenerateDraftForItem(itemId) {
   if (!item) throw new Error('Item not found');
   const config = await loadProactiveConfig();
   if (config.llm.provider === 'none') {
-    throw new Error('Configure an LLM provider in Settings first to generate drafts.');
+    throw new Error('Configure an LLM provider (or Local Relay CLI) in Settings first.');
   }
 
-  // Try fetching fresh thread context passively if tab is open on this room
-  let recentMessages = (item.history || []).map((h) => ({ sender: h.sender, text: h.text }));
+  const recentMessages = (item.history || []).map((h) => ({ sender: h.sender, text: h.text }));
   const ruleResult = evaluateRules(item, config);
   const enriched = await enrichWithLlm({ ...item, recentMessages }, ruleResult, config);
   if (enriched.llmError) {
@@ -355,21 +579,198 @@ async function regenerateDraftForItem(itemId) {
   return item;
 }
 
+// ---- Phase 2A: Zero-Playwright Extension Relay RPC Router ----
+
+async function sendTabRpc(tab, method, params) {
+  if (!tab?.id) {
+    throw new Error(`No open tab available for ${method}`);
+  }
+  const res = await chrome.tabs.sendMessage(tab.id, {
+    type: 'M365_RPC_EXEC',
+    method,
+    params,
+  });
+  if (!res || !res.ok) {
+    throw new Error(res?.error || `Tab RPC "${method}" failed`);
+  }
+  return res.data;
+}
+
+async function handleRelayRpc(method, params = {}) {
+  const { teamsTabs, outlookTabs } = await findM365Tabs();
+
+  if (method === 'm365_status') {
+    return {
+      teams: {
+        authenticated: teamsTabs.length > 0,
+        openTabs: teamsTabs.length,
+        url: teamsTabs[0]?.url || null,
+      },
+      outlook: {
+        authenticated: outlookTabs.length > 0,
+        openTabs: outlookTabs.length,
+        url: outlookTabs[0]?.url || null,
+      },
+      relay: getRelayState(),
+    };
+  }
+
+  if (method.startsWith('teams_')) {
+    const tab = teamsTabs.find((t) => t.active) || teamsTabs[0];
+    if (!tab) {
+      throw new Error('No open Microsoft Teams Web tab in Chrome');
+    }
+    return sendTabRpc(tab, method, params);
+  }
+
+  if (method === 'mail_draft_or_send') {
+    const { to = [], cc = [], subject = '', body = '', confirmSend = false } = params;
+    if (confirmSend) {
+      throw new Error('confirmSend=true over Extension Relay is delegated to Playwright fallback for safety');
+    }
+    const qs = new URLSearchParams();
+    if (Array.isArray(to) && to.length > 0) qs.set('to', to.join(','));
+    if (Array.isArray(cc) && cc.length > 0) qs.set('cc', cc.join(','));
+    if (subject) qs.set('subject', subject);
+    if (body) qs.set('body', body);
+    const composeUrl = `https://outlook.cloud.microsoft/mail/deeplink/compose?${qs.toString()}`;
+    await chrome.tabs.create({ url: composeUrl, active: true });
+    return {
+      status: 'draft_ready',
+      sent: false,
+      to,
+      cc,
+      subject,
+      composeUrl,
+      note: 'Opened Outlook compose draft in Chrome (not sent). Review and click Send manually.',
+    };
+  }
+
+  if (method.startsWith('mail_')) {
+    const mailTab =
+      outlookTabs.find((t) => (t.url || '').includes('/mail')) || outlookTabs[0];
+    if (!mailTab) {
+      throw new Error('No open Outlook Web Mail tab in Chrome');
+    }
+    return sendTabRpc(mailTab, method, params);
+  }
+
+  if (method === 'calendar_create_event') {
+    const {
+      title,
+      startIso,
+      endIso,
+      attendees = [],
+      location = '',
+      body = '',
+      confirmSave = false,
+    } = params;
+    if (confirmSave) {
+      throw new Error('confirmSave=true over Extension Relay is delegated to Playwright fallback for safety');
+    }
+    const qs = new URLSearchParams();
+    qs.set('rru', 'addevent');
+    if (title) qs.set('subject', title);
+    if (startIso) qs.set('startdt', startIso);
+    if (endIso) qs.set('enddt', endIso);
+    if (body) qs.set('body', body);
+    if (location) qs.set('location', location);
+    if (Array.isArray(attendees) && attendees.length > 0) qs.set('to', attendees.join(','));
+    const composeUrl = `https://outlook.cloud.microsoft/calendar/deeplink/compose?${qs.toString()}`;
+    await chrome.tabs.create({ url: composeUrl, active: true });
+    return {
+      status: 'draft_ready',
+      saved: false,
+      title,
+      startIso,
+      endIso,
+      attendees,
+      composeUrl,
+      note: 'Opened Outlook Calendar event draft in Chrome (not saved).',
+    };
+  }
+
+  if (method === 'calendar_list_events') {
+    const calTab = outlookTabs.find((t) => (t.url || '').includes('/calendar'));
+    if (calTab) {
+      return sendTabRpc(calTab, method, params);
+    }
+    // Fall back to fresh cached calendar snapshot (< 30 mins old) if available
+    const snap = await getMeta('calendarSnapshot', null);
+    if (snap && Array.isArray(snap.events) && snap.events.length > 0 && Date.now() - snap.capturedAt < 30 * 60 * 1000) {
+      const limit = Number(params.limit || 25);
+      return {
+        view: params.view || 'cached',
+        url: snap.url || 'https://outlook.cloud.microsoft/calendar/',
+        cachedAt: new Date(snap.capturedAt).toISOString(),
+        count: Math.min(snap.events.length, limit),
+        events: snap.events.slice(0, limit),
+      };
+    }
+    throw new Error('No open Outlook Calendar tab in Chrome (falling back to Playwright)');
+  }
+
+  if (method === 'm365_debug_dom') {
+    const target = params.target === 'outlook' ? 'outlook' : 'teams';
+    const tab = target === 'outlook' ? outlookTabs[0] : teamsTabs[0];
+    if (!tab) throw new Error(`No open ${target} tab in Chrome`);
+    return sendTabRpc(tab, method, params);
+  }
+
+  throw new Error(`Unknown RPC method: ${method}`);
+}
+
+async function ensureRelaySynced(configOverride) {
+  const config = configOverride || (await loadProactiveConfig());
+  const manifest = chrome.runtime.getManifest();
+  syncRelayConnection(config.relay, {
+    getStatus: async () => {
+      const { teamsTabs, outlookTabs } = await findM365Tabs();
+      return {
+        version: manifest.version,
+        teamsOpen: teamsTabs.length > 0,
+        outlookOpen: outlookTabs.length > 0,
+      };
+    },
+    onRpcRequest: handleRelayRpc,
+    onStateChange: () => {
+      broadcastInboxUpdated();
+    },
+  });
+}
+
+function enrichItemComputedFields(item, config, now = Date.now()) {
+  const overdueHours = getFollowUpOverdueHours(item, config, now);
+  return {
+    ...item,
+    followUpDue: overdueHours > 0,
+    followUpOverdueHours: overdueHours,
+  };
+}
+
 async function getAgentStatus() {
-  const [config, tabs, lastScanAt, lastLlmError, items] = await Promise.all([
+  const [config, tabs, lastScanAt, lastLlmError, items, meetings] = await Promise.all([
     loadProactiveConfig(),
     findM365Tabs(),
     getMeta('lastScanAt', null),
     getMeta('lastLlmError', null),
     getAllTriageItems(),
+    getStoredMeetings(),
   ]);
 
+  const now = Date.now();
   const active = items.filter((i) => i.status === 'active' && i.priority !== 'noise');
+  const activeMeeting = config.meetingAwareDnd ? findActiveMeeting(meetings, new Date(now)) : null;
+
   return {
     enabled: config.enabled,
     provider: config.llm.provider,
     model: config.llm.model,
     quietHoursActive: isQuietHoursNow(config.quietHours),
+    activeMeeting: activeMeeting
+      ? { id: activeMeeting.id, title: activeMeeting.title, timeLabel: activeMeeting.timeLabel }
+      : null,
+    relay: getRelayState(),
     teamsOpen: tabs.teamsTabs.length > 0,
     outlookOpen: tabs.outlookTabs.length > 0,
     lastScanAt,
@@ -378,6 +779,7 @@ async function getAgentStatus() {
       p0: active.filter((i) => i.priority === 'P0').length,
       p1: active.filter((i) => i.priority === 'P1').length,
       p2: active.filter((i) => i.priority === 'P2').length,
+      followUps: active.filter((i) => isFollowUpDue(i, config, now)).length,
       snoozed: items.filter((i) => i.status === 'snoozed').length,
       done: items.filter((i) => i.status === 'done').length,
     },
@@ -388,12 +790,14 @@ async function getAgentStatus() {
 chrome.runtime.onInstalled.addListener(async () => {
   await ensureAlarms();
   await protectOpenTabs();
+  await ensureRelaySynced();
   await updateBadge();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
   await ensureAlarms();
   await protectOpenTabs();
+  await ensureRelaySynced();
   await updateBadge();
 });
 
@@ -416,8 +820,13 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
 
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name === HEARTBEAT_ALARM) {
+    const config = await loadProactiveConfig();
+    await ensureRelaySynced(config);
     await wakeSnoozedItems();
     await protectOpenTabs();
+    await checkMeetingTransitions(config);
+    await checkOverdueFollowUps(config);
+    await checkScheduledDigest(config);
     await triggerScanOnTabs();
   } else if (alarm.name === PRUNE_ALARM) {
     await pruneSeenEvents();
@@ -425,12 +834,22 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
 });
 
 chrome.notifications.onClicked.addListener(async (notifId) => {
-  if (!notifId.startsWith('m365-item::')) return;
-  const itemId = notifId.slice('m365-item::'.length);
-  const item = await getTriageItem(itemId);
   chrome.notifications.clear(notifId);
-  if (item) {
-    await focusAndSendToSourceTab(item, { type: 'M365_OPEN_ITEM', item });
+  if (notifId.startsWith('m365-item::')) {
+    const itemId = notifId.slice('m365-item::'.length);
+    const item = await getTriageItem(itemId);
+    if (item) {
+      await focusAndSendToSourceTab(item, { type: 'M365_OPEN_ITEM', item });
+    }
+    return;
+  }
+
+  // Follow-up summary, Post-Meeting catch-up, or Digest notification -> focus last window
+  const { teamsTabs, outlookTabs } = await findM365Tabs();
+  const tab = teamsTabs[0] || outlookTabs[0];
+  if (tab?.windowId) {
+    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
   }
 });
 
@@ -463,6 +882,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           isBaseline: Boolean(msg.isBaseline),
         });
 
+      case 'M365_CALENDAR_SNAPSHOT': {
+        if (Array.isArray(msg.events)) {
+          await setMeta('calendarSnapshot', {
+            events: msg.events,
+            capturedAt: msg.capturedAt || Date.now(),
+            url: msg.url || '',
+          });
+          const config = await loadProactiveConfig();
+          await checkMeetingTransitions(config);
+          broadcastInboxUpdated();
+        }
+        return { ok: true };
+      }
+
       case 'M365_OPEN_SIDEPANEL': {
         const winId = msg.windowId || sender?.tab?.windowId;
         if (winId) {
@@ -472,20 +905,44 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       case 'M365_GET_INBOX': {
-        const [items, status, config] = await Promise.all([
+        const [rawItems, status, config, digest] = await Promise.all([
           getAllTriageItems(),
           getAgentStatus(),
           loadProactiveConfig(),
+          buildDigestPayload(),
         ]);
-        return { items, status, config };
+        const now = Date.now();
+        const items = rawItems.map((i) => enrichItemComputedFields(i, config, now));
+        return { items, status, config, digest };
       }
 
       case 'M365_GET_STATUS':
         return getAgentStatus();
 
+      case 'M365_GET_DIGEST':
+        return buildDigestPayload();
+
+      case 'M365_GENERATE_DIGEST_AI': {
+        const [config, items, meetings] = await Promise.all([
+          loadProactiveConfig(),
+          getAllTriageItems(),
+          getStoredMeetings(),
+        ]);
+        const todaysMeetings = getTodaysMeetings(meetings);
+        const aiSummary = await generateDigestSummary(items, todaysMeetings, config);
+        await setMeta('lastAiDigest', aiSummary);
+        await setMeta('lastLlmError', null);
+        broadcastInboxUpdated();
+        return aiSummary;
+      }
+
+      case 'M365_PROBE_RELAY':
+        return probeRelayHealth(msg.url);
+
       case 'M365_SAVE_PROACTIVE_CONFIG': {
         const saved = await saveProactiveConfig(msg.config);
         await protectOpenTabs();
+        await ensureRelaySynced(saved);
         await updateBadge();
         broadcastInboxUpdated();
         return { ok: true, config: saved };
@@ -511,7 +968,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const text = String(msg.text || item.suggestedReply || '').trim();
         if (!text) return { ok: false, error: 'Draft text is empty' };
         item.suggestedReply = text;
+        item.repliedAt = Date.now();
         await putTriageItem(item);
+        broadcastInboxUpdated();
         return focusAndSendToSourceTab(item, {
           type: 'M365_INSERT_DRAFT_IN_PAGE',
           item,
@@ -531,6 +990,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         item.snoozeUntil = msg.snoozeMinutes
           ? Date.now() + Number(msg.snoozeMinutes) * 60 * 1000
           : null;
+        if (msg.status === 'done') {
+          item.repliedAt = Date.now();
+          item.missedDuringMeeting = null;
+        } else if (msg.status === 'active') {
+          item.repliedAt = null;
+        }
         item.updatedAt = Date.now();
         await putTriageItem(item);
         await updateBadge();
@@ -585,3 +1050,4 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 ensureAlarms();
+ensureRelaySynced();

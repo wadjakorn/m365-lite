@@ -1,10 +1,25 @@
+// Rule-based triage engine, config helpers, and Phase 2B smart proactive helpers
+
 export const PROACTIVE_STORAGE_KEY = 'm365ProactiveConfig';
+
+export const PRIORITY_RANK = Object.freeze({
+  P0: 3,
+  P1: 2,
+  P2: 1,
+  noise: 0,
+});
 
 export const LLM_PRESETS = Object.freeze({
   none: {
     label: 'Rules Only (Offline, No LLM)',
     endpoint: '',
     defaultModel: '',
+    needsKey: false,
+  },
+  relay: {
+    label: 'Local Relay — AI CLI Subscription (claude / codex / agy)',
+    endpoint: 'http://127.0.0.1:3865/v1/chat/completions',
+    defaultModel: 'auto',
     needsKey: false,
   },
   gemini: {
@@ -38,7 +53,7 @@ export const LLM_PRESETS = Object.freeze({
     needsKey: false,
   },
   custom: {
-    label: 'Custom OpenAI-Compatible / Local Relay',
+    label: 'Custom OpenAI-Compatible Endpoint',
     endpoint: 'http://127.0.0.1:3865/v1/chat/completions',
     defaultModel: 'default',
     needsKey: false,
@@ -77,6 +92,19 @@ export const PROACTIVE_DEFAULTS = Object.freeze({
     end: '08:30',
     allowVipBreakthrough: true,
   },
+  relay: {
+    enabled: false,
+    url: 'ws://127.0.0.1:3865/ws',
+  },
+  followUpHours: 2,
+  followUpReminder: true,
+  meetingAwareDnd: true,
+  digest: {
+    morningEnabled: false,
+    morningTime: '09:00',
+    eodEnabled: false,
+    eodTime: '17:30',
+  },
   llm: {
     provider: 'none',
     endpoint: '',
@@ -108,6 +136,11 @@ export function normalizeProactiveConfig(raw) {
     : 'none';
   const preset = LLM_PRESETS[provider];
 
+  const followUpNum = Number(src.followUpHours);
+  const followUpHours = Number.isFinite(followUpNum)
+    ? Math.max(0.5, Math.min(72, Math.round(followUpNum * 2) / 2))
+    : PROACTIVE_DEFAULTS.followUpHours;
+
   return {
     enabled: src.enabled !== undefined ? Boolean(src.enabled) : PROACTIVE_DEFAULTS.enabled,
     notifyP0: src.notifyP0 !== undefined ? Boolean(src.notifyP0) : PROACTIVE_DEFAULTS.notifyP0,
@@ -131,6 +164,28 @@ export function normalizeProactiveConfig(raw) {
           ? Boolean(src.quietHours.allowVipBreakthrough)
           : PROACTIVE_DEFAULTS.quietHours.allowVipBreakthrough,
     },
+    relay: {
+      enabled:
+        src.relay?.enabled !== undefined
+          ? Boolean(src.relay.enabled)
+          : PROACTIVE_DEFAULTS.relay.enabled,
+      url: String(src.relay?.url || PROACTIVE_DEFAULTS.relay.url).trim(),
+    },
+    followUpHours,
+    followUpReminder:
+      src.followUpReminder !== undefined
+        ? Boolean(src.followUpReminder)
+        : PROACTIVE_DEFAULTS.followUpReminder,
+    meetingAwareDnd:
+      src.meetingAwareDnd !== undefined
+        ? Boolean(src.meetingAwareDnd)
+        : PROACTIVE_DEFAULTS.meetingAwareDnd,
+    digest: {
+      morningEnabled: Boolean(src.digest?.morningEnabled),
+      morningTime: String(src.digest?.morningTime || PROACTIVE_DEFAULTS.digest.morningTime),
+      eodEnabled: Boolean(src.digest?.eodEnabled),
+      eodTime: String(src.digest?.eodTime || PROACTIVE_DEFAULTS.digest.eodTime),
+    },
     llm: {
       provider,
       endpoint: String(llmRaw.endpoint || preset.endpoint || '').trim(),
@@ -152,6 +207,12 @@ export async function saveProactiveConfig(patch) {
   if (patch && patch.quietHours) {
     merged.quietHours = Object.assign({}, current.quietHours, patch.quietHours);
   }
+  if (patch && patch.relay) {
+    merged.relay = Object.assign({}, current.relay, patch.relay);
+  }
+  if (patch && patch.digest) {
+    merged.digest = Object.assign({}, current.digest, patch.digest);
+  }
   if (patch && patch.llm) {
     merged.llm = Object.assign({}, current.llm, patch.llm);
   }
@@ -167,7 +228,6 @@ export function makeFingerprint(event) {
       .replace(/\s+/g, ' ')
       .trim();
   const base = `${norm(event.source)}|${norm(event.roomId)}|${norm(event.title)}|${norm(event.preview).slice(0, 140)}`;
-  // Lightweight FNV-1a 32-bit hash for compact IndexedDB keys
   let hash = 0x811c9dc5;
   for (let i = 0; i < base.length; i++) {
     hash ^= base.charCodeAt(i);
@@ -182,6 +242,13 @@ function parseMinutes(hhmm, fallback) {
   return Number(m[1]) * 60 + Number(m[2]);
 }
 
+export function getLocalDateKey(now = new Date()) {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function isQuietHoursNow(quietHours, now = new Date()) {
   if (!quietHours || !quietHours.enabled) return false;
   const start = parseMinutes(quietHours.start, 20 * 60);
@@ -192,8 +259,77 @@ export function isQuietHoursNow(quietHours, now = new Date()) {
   if (start < end) {
     return cur >= start && cur < end;
   }
-  // Spans midnight (e.g., 20:00 -> 08:30)
   return cur >= start || cur < end;
+}
+
+export function getFollowUpOverdueHours(item, config, now = Date.now()) {
+  if (!item || item.status !== 'active') return 0;
+  if (item.priority !== 'P0' && item.priority !== 'P1') return 0;
+  if (item.repliedAt) return 0;
+
+  const thresholdHours = Number(config?.followUpHours ?? PROACTIVE_DEFAULTS.followUpHours);
+  const thresholdMs = Math.max(0.5, thresholdHours) * 3600 * 1000;
+  const baseTime = item.updatedAt || item.createdAt || now;
+  const elapsedMs = now - baseTime;
+  if (elapsedMs < thresholdMs) return 0;
+  return Math.round((elapsedMs / (3600 * 1000)) * 10) / 10;
+}
+
+export function isFollowUpDue(item, config, now = Date.now()) {
+  return getFollowUpOverdueHours(item, config, now) > 0;
+}
+
+export function findActiveMeeting(meetings, now = new Date()) {
+  if (!Array.isArray(meetings) || meetings.length === 0) return null;
+  const nowMs = now instanceof Date ? now.getTime() : Number(now);
+  for (const m of meetings) {
+    if (!m || m.allDay || m.cancelled) continue;
+    const start = Number(m.startMs);
+    const end = Number(m.endMs);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
+    if (nowMs >= start && nowMs < end) {
+      return m;
+    }
+  }
+  return null;
+}
+
+export function getTodaysMeetings(meetings, now = new Date()) {
+  if (!Array.isArray(meetings) || meetings.length === 0) return [];
+  const todayKey = getLocalDateKey(now);
+  return meetings
+    .filter((m) => {
+      if (!m || m.cancelled) return false;
+      if (m.dateKey) return m.dateKey === todayKey;
+      if (Number.isFinite(Number(m.startMs))) {
+        return getLocalDateKey(new Date(Number(m.startMs))) === todayKey;
+      }
+      return false;
+    })
+    .sort((a, b) => (Number(a.startMs) || 0) - (Number(b.startMs) || 0));
+}
+
+export function shouldTriggerScheduledDigest(digestCfg, lastSentMap = {}, now = new Date()) {
+  if (!digestCfg) return null;
+  const todayKey = getLocalDateKey(now);
+  const curMin = now.getHours() * 60 + now.getMinutes();
+
+  const slots = [
+    { key: 'morning', enabled: Boolean(digestCfg.morningEnabled), time: digestCfg.morningTime || '09:00' },
+    { key: 'eod', enabled: Boolean(digestCfg.eodEnabled), time: digestCfg.eodTime || '17:30' },
+  ];
+
+  for (const slot of slots) {
+    if (!slot.enabled) continue;
+    if (lastSentMap && lastSentMap[slot.key] === todayKey) continue;
+    const targetMin = parseMinutes(slot.time, -1);
+    if (targetMin < 0) continue;
+    if (curMin >= targetMin && curMin <= targetMin + 15) {
+      return slot.key;
+    }
+  }
+
+  return null;
 }
 
 function matchesAny(haystack, needles) {
@@ -240,7 +376,6 @@ export function evaluateRules(event, config) {
     priority = 'P2';
   }
 
-  // Detect automated/no-reply emails as P2 unless VIP or urgent keyword
   const lowerSender = String(event.sender || '').toLowerCase();
   if (
     priority === 'P1' &&

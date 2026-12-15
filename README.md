@@ -1,11 +1,11 @@
-# M365 Lite — Minimal UI + Proactive Agent + Local MCP Bridge
+# M365 Lite — Minimal UI + Proactive Agent + Local Relay & MCP Bridge
 
-ชุดเครื่องมือสำหรับใช้งาน **Microsoft Teams Web (1:1 & Group Chat)** และ **Outlook Web (Mail & Calendar)** แบบเบา สะอาดตา พร้อม **Proactive Chat & Notification Agent** ใน Chrome Extension (รองรับทุก OS) และ **Local MCP Bridge** โดย **ไม่ต้องรอ IT Admin อนุมัติ Entra ID App**
+ชุดเครื่องมือสำหรับใช้งาน **Microsoft Teams Web (1:1 & Group Chat)** และ **Outlook Web (Mail & Calendar)** แบบเบา สะอาดตา พร้อม **Proactive Chat & Notification Agent** ใน Chrome Extension (รองรับทุก OS) และ **Local Relay + MCP Bridge** โดย **ไม่ต้องรอ IT Admin อนุมัติ Entra ID App**
 
 ```text
 m365-lite/
-├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage Side Panel + Pluggable LLM)
-└── bridge/      # Part 2: Local Browser Bridge — CLI + MCP Server (Playwright Persistent Chrome)
+├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage Side Panel + Digest + Relay Client)
+└── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge) + CLI + MCP Server (Playwright fallback)
 ```
 
 ---
@@ -14,29 +14,32 @@ m365-lite/
 
 ทำงานบน **macOS, Windows และ Linux** ที่ใช้ Chrome / Edge / Brave / Arc (RAM เพิ่มเติมต่ำ ใช้ login ของ Chrome ปกติ ไม่ต้องเปิด browser ซ้ำ)
 
-### วิธีติดตั้ง
+### วิธีติดตั้ง / อัปเดต
 
 1. เปิด Chrome → ไปที่ `chrome://extensions`
-2. เปิด **Developer mode** (มุมขวาบน) → กด **Load unpacked** → เลือกโฟลเดอร์ `extension/` ใน repo นี้
+2. เปิด **Developer mode** (มุมขวาบน) → กด **Load unpacked** → เลือกโฟลเดอร์ `extension/` ใน repo นี้ (หากติดตั้งไว้แล้วกดปุ่ม **↻ Reload** ที่การ์ด M365 Lite)
 3. เปิดใช้งานได้เลยทั้ง:
    - Teams Web: https://teams.cloud.microsoft/
    - Outlook Mail: https://outlook.cloud.microsoft/mail/
    - Outlook Calendar: https://outlook.cloud.microsoft/calendar/view/week
 4. **แนะนำ (ทำเป็นแอปแยกบน Dock / Taskbar):** เปิดแต่ละหน้าใน Chrome → เมนู **Cast, save, and share** → **Install page as app...** ตัว Extension จะทำงานในหน้าต่าง PWA ด้วยทันที
 
-### ฟีเจอร์ Proactive Chat & Notification Agent (v2.0)
+### ฟีเจอร์ Proactive Chat & Notification Agent (v2.1)
 
 - **Passive Real-Time Observer:** คอยดักข้อความ/เมลใหม่จาก Teams Chat Rail และ Outlook Mail List โดย **ไม่แย่งคลิกหน้าจอ** พร้อมตั้ง `autoDiscardable: false` ป้องกัน Chrome Memory Saver ปิดแท็บพื้นหลัง
 - **4-Tier Priority Triage (`P0 Urgent` / `P1 Actionable` / `P2 FYI` / `Noise`):**
   - คัดกรองเบื้องต้นด้วย Rule Engine (VIP List, `@mention`, Urgent Keywords, Muted Rooms, Quiet Hours) — **ใช้งานได้ทันทีแม้ไม่ได้ใส่ API Key (โหมด Rules Only ออฟไลน์ 100%)**
   - เก็บ state และประวัติ deduplication ใน **IndexedDB** (อยู่ข้ามการปิดเปิด Chrome และไม่ส่งซ้ำ)
 - **Flexible Pluggable LLM (ตั้งค่าเองได้ใน ⚙ Settings ของ Side Panel):**
-  - รองรับ **Rules Only (Offline)**, **Google Gemini API**, **OpenAI API**, **Anthropic Claude API**, **OpenRouter**, **Ollama (Local)** และ **Custom OpenAI-Compatible / Local Relay**
+  - **Local Relay — AI CLI Subscription:** ใช้ subscription ที่มีอยู่แล้วบนเครื่อง (`claude`, `codex`, `agy`) โดยไม่ต้องจ่าย API key แยก
+  - **Direct Providers:** Rules Only (Offline), Google Gemini API, OpenAI API, Anthropic Claude API, OpenRouter, Ollama (Local), Custom OpenAI-Compatible Endpoint
   - API Key เก็บเฉพาะใน `chrome.storage.local` บนเครื่องเท่านั้น (ไม่ sync ขึ้น cloud)
+- **Unreplied Follow-up Tracker:** จับรายการ `P0`/`P1` ที่ยังไม่ได้ตอบเกินเวลาที่กำหนด (ค่าเริ่มต้น `2` ชม.) แสดงแท็บ **Follow-ups** พร้อม badge `⏰` และส่งแจ้งเตือนแบบสุภาพครั้งเดียว
+- **Meeting-Aware Quiet Mode:** อ่านตารางนัดหมายจากแท็บ Outlook Calendar แบบ passive อัตโนมัติ พักแจ้งเตือนระหว่างประชุม (แสดง chip `In Meeting` ยกเว้น VIP P0) และรวมสรุปเป็น **Post-Meeting Catch-up** หลังจบประชุม
+- **Daily Digest (Morning / EOD Briefing):** แท็บ **Digest** ใน Side Panel แสดง KPI สรุป, รายการสำคัญ, ตารางประชุมวันนี้ พร้อมปุ่ม **✦ AI Summary** และตั้งเวลาแจ้งเตือน Morning (`09:00`) / EOD (`17:30`) ได้
 - **Chrome Side Panel — Proactive Triage Inbox:**
   - เปิดจากปุ่ม **✦ Proactive Triage Inbox** ใน Popup หรือปุ่มใน Floating Pill หรือคีย์ลัด `Option + Shift + I`
-  - แสดงรายการคัดกรองพร้อมสรุปใจความ, ร่างคำตอบ (**Draft-first — ไม่ auto-send**), ปุ่ม **Insert Draft**, **✦ AI Draft**, **Open**, **Snooze 1h**, **Done**, **Mute**
-- **Native OS Notifications:** เด้งแจ้งเตือนระดับ OS สำหรับเรื่องด่วน (`P0`) พร้อมปุ่ม `Open` และ `Snooze 1h` + Badge ตัวเลขบนไอคอน Extension
+  - Draft-first safety: ปุ่ม **Insert Draft** จะวางข้อความในช่องพิมพ์เท่านั้น (**ไม่ auto-send**)
 
 ### คีย์ลัดในหน้าเว็บ
 
@@ -52,11 +55,23 @@ m365-lite/
 
 ---
 
-## Part 2: Local Browser Bridge (CLI + MCP Server)
+## Part 2: Local Relay & Browser Bridge (Zero-Playwright MCP + AI CLI LLM)
 
-สำหรับให้ AI Agent บนเครื่อง (Antigravity, Claude Code, Codex, Cursor) เข้ามาช่วยจัดการ Teams Chat, Outlook Mail และ Outlook Calendar ผ่าน **MCP Server** หรือ **CLI**
+### โหมด Local Relay (แนะนำ — ไม่ต้องเปิด Playwright Chrome ซ้ำ + ใช้ CLI Subscription ได้)
 
-### ขั้นตอนเริ่มต้น (ทำครั้งเดียว)
+รัน Local Relay บน `127.0.0.1:3865`:
+
+```bash
+cd bridge
+pnpm install
+node ./bin/m365-lite.mjs relay
+```
+
+Local Relay ทำหน้าที่ 2 อย่างพร้อมกัน (ผูกเฉพาะ `127.0.0.1` เพื่อความปลอดภัย):
+1. **OpenAI-Compatible CLI LLM (`POST http://127.0.0.1:3865/v1/chat/completions`):** เรียก CLI ที่ติดตั้งไว้บนเครื่อง (`claude`, `codex`, `agy` หรือ `auto`) ให้ Chrome Extension ใช้สรุปข้อความ / ร่างคำตอบ / AI Executive Summary โดยใช้ subscription เดิม
+2. **WebSocket Extension Relay (`ws://127.0.0.1:3865/ws`):** เมื่อเปิด `Connect Extension WebSocket to Local Relay` ใน Settings ของ Side Panel ตัว MCP Server และ CLI จะส่งคำสั่งตรงไปที่แท็บ Teams/Outlook ที่เปิดอยู่ใน Chrome ของคุณทันที (ลด RAM และไม่ติด SingletonLock) — และจะ **fallback ไป Playwright อัตโนมัติ** หาก Relay หรือแท็บไม่ได้เปิดอยู่
+
+### โหมด Playwright Standalone (สำรอง / ไม่ต้องเปิด Chrome ทิ้งไว้)
 
 ```bash
 cd bridge
@@ -64,8 +79,7 @@ pnpm install
 node ./bin/m365-lite.mjs login
 ```
 
-- Chrome จะเปิดขึ้นมา 2 แท็บ (**Teams** และ **Outlook**)
-- Sign in (รวม MFA ขององค์กร) ให้เรียบร้อยทั้ง 2 แท็บ แล้วปิดหน้าต่าง Chrome เพื่อบันทึก session
+- Chrome จะเปิดขึ้นมา 2 แท็บ (**Teams** และ **Outlook**) → Sign in (รวม MFA ขององค์กร) แล้วปิดหน้าต่างเพื่อบันทึก session
 - เช็กสถานะ session:
   ```bash
   node ./bin/m365-lite.mjs status
@@ -74,6 +88,9 @@ node ./bin/m365-lite.mjs login
 ### ตัวอย่างการใช้งานผ่าน CLI
 
 ```bash
+# เริ่ม Local Relay (CLI LLM + Extension WebSocket Bridge)
+node ./bin/m365-lite.mjs relay
+
 # Teams Chat (1:1 & Group)
 node ./bin/m365-lite.mjs teams chats --limit 15
 node ./bin/m365-lite.mjs teams read --chat "ชื่อห้องแชท" --limit 20
@@ -118,7 +135,7 @@ node ./bin/m365-lite.mjs calendar create \
 
 | Tool | คำอธิบาย |
 | :--- | :--- |
-| `m365_status` | เช็กสถานะ login ของ Teams และ Outlook |
+| `m365_status` | เช็กสถานะ login ของ Teams และ Outlook (รองรับทั้ง Extension Relay และ Playwright) |
 | `teams_list_chats` | ดึงรายชื่อแชท 1:1 และ Group Chat (กรองด้วย `query` ได้) |
 | `teams_read_chat` | อ่านข้อความล่าสุดในห้องแชท |
 | `teams_send_message` | ร่างข้อความในแชท (`confirmSend=false` เป็นค่าเริ่มต้น / `true` เพื่อส่ง) |

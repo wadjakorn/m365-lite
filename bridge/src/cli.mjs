@@ -15,6 +15,8 @@ import {
   createOrDraftCalendarEvent,
 } from './outlook-calendar.mjs';
 import { startMcpServer } from './mcp.mjs';
+import { startRelayServer, DEFAULT_RELAY_PORT } from './relay.mjs';
+import { tryExtensionRpc } from './relay-client.mjs';
 
 function parseArgs(argv) {
   const positionals = [];
@@ -43,11 +45,12 @@ function parseArgs(argv) {
 }
 
 function printHelp() {
-  console.log(`m365-lite — Local Browser Bridge CLI & MCP Server (Teams + Outlook Mail & Calendar)
+  console.log(`m365-lite — Local Browser Bridge CLI, MCP Server & Extension Relay
 
 Usage:
-  m365-lite login                                   Open Chrome to sign in once (Teams + Outlook)
-  m365-lite status                                  Check auth status for Teams & Outlook
+  m365-lite relay [--port 3865]                     Start Local Relay (CLI Subscription LLM + Extension WS bridge)
+  m365-lite login                                   Open Chrome to sign in once (for Playwright fallback)
+  m365-lite status                                  Check connection / auth status for Teams & Outlook
   m365-lite mcp [--headed]                          Start MCP stdio server for AI agents
 
   m365-lite teams chats [--query "..."] [--limit 20]
@@ -65,8 +68,20 @@ Usage:
   m365-lite debug [teams|mail|calendar]             Dump detected DOM landmarks
 
 Global flags:
-  --headed     Show browser window while running command
+  --headed     Show browser window while running Playwright fallback
+  --no-relay   Bypass Local Relay and force Playwright directly
 `);
+}
+
+async function callWithRelay(method, params, fallbackFn, forceNoRelay = false) {
+  if (!forceNoRelay) {
+    const relayed = await tryExtensionRpc(method, params);
+    if (relayed.used) {
+      return { _transport: 'extension-relay', ...relayed.data };
+    }
+  }
+  const result = await fallbackFn();
+  return { _transport: 'playwright', ...result };
 }
 
 export async function runCli(argv = process.argv.slice(2)) {
@@ -78,7 +93,20 @@ export async function runCli(argv = process.argv.slice(2)) {
     return;
   }
 
+  if (group === 'relay') {
+    const port = flags.port ? Number(flags.port) : DEFAULT_RELAY_PORT;
+    const relay = await startRelayServer({ port });
+    const shutdown = async () => {
+      await relay.close();
+      process.exit(0);
+    };
+    process.on('SIGINT', shutdown);
+    process.on('SIGTERM', shutdown);
+    return;
+  }
+
   const headless = !flags.headed;
+  const forceNoRelay = Boolean(flags['no-relay']);
 
   if (group === 'mcp') {
     await startMcpServer({ headless });
@@ -97,64 +125,83 @@ export async function runCli(argv = process.argv.slice(2)) {
     }
 
     if (group === 'status') {
-      result = await session.checkStatus();
+      result = await callWithRelay('m365_status', {}, () => session.checkStatus(), forceNoRelay);
     } else if (group === 'debug') {
-      result = await session.debugDom(action || 'teams');
+      const target = action || 'teams';
+      result = await callWithRelay('m365_debug_dom', { target }, () => session.debugDom(target), forceNoRelay);
     } else if (group === 'teams') {
       if (action === 'chats' || action === 'list') {
-        result = await listTeamsChats(session, {
+        const params = {
           limit: flags.limit ? Number(flags.limit) : 20,
           query: flags.query || '',
-        });
+        };
+        result = await callWithRelay('teams_list_chats', params, () => listTeamsChats(session, params), forceNoRelay);
       } else if (action === 'read') {
-        result = await readTeamsChat(session, {
+        const params = {
           chatName: flags.chat || positionals[2],
           limit: flags.limit ? Number(flags.limit) : 20,
-        });
+        };
+        result = await callWithRelay('teams_read_chat', params, () => readTeamsChat(session, params), forceNoRelay);
       } else if (action === 'send' || action === 'draft') {
-        result = await draftOrSendTeamsMessage(session, {
+        const params = {
           chatName: flags.chat,
           message: flags.message,
           confirmSend: Boolean(flags.send),
-        });
+        };
+        result = await callWithRelay(
+          'teams_send_message',
+          params,
+          () => draftOrSendTeamsMessage(session, params),
+          forceNoRelay
+        );
       } else {
         throw new Error(`Unknown teams subcommand: ${action || '(missing)'}`);
       }
     } else if (group === 'mail') {
       if (action === 'list') {
-        result = await listOutlookEmails(session, {
+        const params = {
           folder: flags.folder || 'inbox',
           unreadOnly: Boolean(flags.unread),
           limit: flags.limit ? Number(flags.limit) : 20,
-        });
+        };
+        result = await callWithRelay('mail_list_emails', params, () => listOutlookEmails(session, params), forceNoRelay);
       } else if (action === 'search') {
-        result = await searchOutlookEmails(session, {
+        const params = {
           query: flags.query || positionals[2],
           limit: flags.limit ? Number(flags.limit) : 15,
-        });
+        };
+        result = await callWithRelay('mail_search_emails', params, () => searchOutlookEmails(session, params), forceNoRelay);
       } else if (action === 'read') {
-        result = await readOutlookEmail(session, {
+        const params = {
           convId: flags['conv-id'] || '',
           query: flags.query || '',
           index: flags.index !== undefined ? Number(flags.index) : 0,
-        });
+        };
+        result = await callWithRelay('mail_read_email', params, () => readOutlookEmail(session, params), forceNoRelay);
       } else if (action === 'compose' || action === 'draft' || action === 'send') {
-        result = await draftOrSendOutlookEmail(session, {
+        const params = {
           to: flags.to,
           cc: flags.cc || '',
           subject: flags.subject || '',
           body: flags.body || '',
           confirmSend: Boolean(flags.send),
-        });
+        };
+        result = await callWithRelay(
+          'mail_draft_or_send',
+          params,
+          () => draftOrSendOutlookEmail(session, params),
+          forceNoRelay
+        );
       } else {
         throw new Error(`Unknown mail subcommand: ${action || '(missing)'}`);
       }
     } else if (group === 'calendar') {
       if (action === 'list') {
-        result = await listCalendarEvents(session, {
+        const params = {
           view: flags.view || 'week',
           limit: flags.limit ? Number(flags.limit) : 40,
-        });
+        };
+        result = await callWithRelay('calendar_list_events', params, () => listCalendarEvents(session, params), forceNoRelay);
       } else if (action === 'create' || action === 'draft') {
         const attendees = flags.attendees
           ? String(flags.attendees)
@@ -162,7 +209,7 @@ export async function runCli(argv = process.argv.slice(2)) {
               .map((s) => s.trim())
               .filter(Boolean)
           : [];
-        result = await createOrDraftCalendarEvent(session, {
+        const params = {
           title: flags.title,
           startIso: flags.start,
           endIso: flags.end,
@@ -170,7 +217,13 @@ export async function runCli(argv = process.argv.slice(2)) {
           location: flags.location || '',
           body: flags.body || '',
           confirmSave: Boolean(flags.save),
-        });
+        };
+        result = await callWithRelay(
+          'calendar_create_event',
+          params,
+          () => createOrDraftCalendarEvent(session, params),
+          forceNoRelay
+        );
       } else {
         throw new Error(`Unknown calendar subcommand: ${action || '(missing)'}`);
       }
