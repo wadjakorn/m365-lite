@@ -29,7 +29,7 @@
 
     <div id="alert-banner" class="banner hidden"></div>
 
-    <!-- INBOX & DIGEST VIEW -->
+    <!-- INBOX, DIGEST & CHAT VIEW -->
     <main id="view-inbox" class="view">
       <nav class="tabs" id="filter-tabs">
         <button class="tab active" data-filter="active" type="button">
@@ -43,6 +43,9 @@
         </button>
         <button class="tab" data-filter="followups" type="button">
           Follow-ups <span id="cnt-followups" class="cnt warn">0</span>
+        </button>
+        <button class="tab" data-filter="chat" type="button">
+          ✦ Chat
         </button>
         <button class="tab" data-filter="digest" type="button">
           Digest
@@ -59,6 +62,35 @@
         <span class="muted">Completed items</span>
         <button id="btn-clear-done" class="link-btn" type="button">Clear all done</button>
       </div>
+
+      <!-- INTERACTIVE CHAT PANEL -->
+      <section id="chat-panel" class="chat-panel hidden">
+        <div class="chat-header-bar">
+          <div id="chat-context-pill" class="chat-context-pill">
+            <span id="chat-context-label">Context: All Inbox + Calendar</span>
+            <button id="btn-chat-unpin" class="link-btn hidden" type="button" title="Clear pinned item">×</button>
+          </div>
+          <button id="btn-chat-clear" class="link-btn" type="button">Clear</button>
+        </div>
+
+        <div id="chat-messages" class="chat-messages"></div>
+
+        <div class="chat-quick-chips" id="chat-quick-chips">
+          <button class="qchip" data-prompt="สรุปเรื่องด่วนและงานที่ต้องทำวันนี้ให้หน่อย" type="button">สรุปเรื่องด่วน</button>
+          <button class="qchip" data-prompt="มีรายการไหนที่ยังไม่ได้ตอบและควรรีบติดตามบ้าง" type="button">ที่ยังไม่ตอบ</button>
+          <button class="qchip" data-prompt="สรุปตารางประชุมวันนี้และสิ่งที่ต้องเตรียม" type="button">สรุปประชุมวันนี้</button>
+          <button class="qchip" data-prompt="ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย" type="button">ร่างคำตอบ</button>
+        </div>
+
+        <form id="chat-form" class="chat-composer">
+          <textarea
+            id="chat-input"
+            rows="2"
+            placeholder="Ask Agent about your chats, emails, meetings, or draft a reply... (Enter to send)"
+          ></textarea>
+          <button id="btn-chat-send" class="btn primary small" type="submit">Send</button>
+        </form>
+      </section>
 
       <!-- DIGEST PANEL -->
       <section id="digest-panel" class="digest-panel hidden">
@@ -125,38 +157,43 @@
 
       <form id="settings-form" class="settings-form">
         <section class="panel">
-          <h3>General</h3>
-          <label class="toggle-row">
-            <span>Enable Proactive Agent</span>
-            <input id="cfg-enabled" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>OS Notification for Urgent (P0)</span>
-            <input id="cfg-notifyP0" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>OS Notification for Actionable (P1)</span>
-            <input id="cfg-notifyP1" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Prevent Chrome from discarding Teams/Outlook tabs</span>
-            <input id="cfg-protectTabs" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Watch Microsoft Teams</span>
-            <input id="cfg-watchTeams" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Watch Outlook Mail</span>
-            <input id="cfg-watchOutlook" type="checkbox" />
-          </label>
-        </section>
-
-        <section class="panel">
-          <h3>Local Relay (Zero-Playwright MCP + AI CLI Subscription)</h3>
+          <h3>Local Relay Control (Start / Stop / Auto-Start)</h3>
           <p class="hint">
-            Run <code>m365-lite relay</code> locally to reuse your <code>claude</code> / <code>codex</code> / <code>agy</code> CLI subscriptions (no API key needed) and let MCP/CLI talk directly to your open Chrome tabs.
+            Reuse your <code>claude</code> / <code>codex</code> / <code>agy</code> CLI subscriptions (no API key needed) and connect MCP/CLI directly to your open Chrome tabs.
           </p>
+
+          <div class="relay-status-box">
+            <div class="relay-status-row">
+              <span id="relay-srv-badge" class="chip off">Checking...</span>
+              <span id="relay-helper-badge" class="chip off">Helper</span>
+              <span id="relay-clis-text" class="hint"></span>
+            </div>
+            <div class="relay-btn-row">
+              <button id="btn-relay-start" class="btn primary small" type="button">▶ Start</button>
+              <button id="btn-relay-stop" class="btn small" type="button">■ Stop</button>
+              <button id="btn-relay-restart" class="btn small" type="button">↻ Restart</button>
+              <button id="btn-relay-logs" class="btn ghost small" type="button">Logs</button>
+            </div>
+            <label class="toggle-row compact">
+              <span>Auto-start Relay when computer turns on</span>
+              <input id="cfg-relay-autostart" type="checkbox" />
+            </label>
+          </div>
+
+          <div id="relay-setup-box" class="relay-setup-box hidden">
+            <div class="hint">
+              <strong>One-time setup for 1-click Start / Auto-Start:</strong> double-click
+              <code>installers/Install M365 Lite Relay.command</code> (macOS) or
+              <code>Install-M365-Lite-Relay.bat</code> (Windows), or run:
+            </div>
+            <div class="secret-row">
+              <input id="relay-setup-cmd" type="text" readonly />
+              <button id="btn-copy-setup-cmd" class="btn ghost small" type="button">Copy</button>
+            </div>
+          </div>
+
+          <pre id="relay-logs-box" class="relay-logs-box hidden"></pre>
+
           <label class="toggle-row">
             <span>Connect Extension WebSocket to Local Relay</span>
             <input id="cfg-relay-enabled" type="checkbox" />
@@ -166,7 +203,7 @@
             <input id="cfg-relay-url" type="url" placeholder="ws://127.0.0.1:3865/ws" />
           </label>
           <div class="test-row">
-            <button id="btn-probe-relay" class="btn ghost small" type="button">Check Local Relay</button>
+            <button id="btn-probe-relay" class="btn ghost small" type="button">Refresh Status</button>
             <button id="btn-use-relay-llm" class="btn ghost small" type="button">Use Relay CLI as LLM</button>
             <span id="relay-probe-result" class="test-result"></span>
           </div>
@@ -193,17 +230,40 @@
           </label>
 
           <div id="llm-fields" class="llm-fields">
-            <label class="field">
+            <!-- Friendly Subscription Brand & Model Picker (shown for provider=relay) -->
+            <div id="relay-model-picker" class="relay-model-picker hidden">
+              <div class="time-grid">
+                <label class="field">
+                  <span>Subscription Brand</span>
+                  <select id="cfg-relay-brand">
+                    <option value="auto">Auto (best installed)</option>
+                    <option value="claude">Claude Code (claude)</option>
+                    <option value="codex">OpenAI Codex (codex)</option>
+                    <option value="agy">Antigravity (agy)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Model Preset</span>
+                  <select id="cfg-relay-model-preset"></select>
+                </label>
+              </div>
+              <label id="relay-custom-model-wrap" class="field hidden">
+                <span>Custom CLI Model Name</span>
+                <input id="cfg-relay-custom-model" type="text" placeholder="e.g. claude-sonnet-4-6 or gpt-5.4-mini" />
+              </label>
+            </div>
+
+            <label id="llm-endpoint-wrap" class="field">
               <span>Endpoint URL</span>
               <input id="cfg-llm-endpoint" type="url" placeholder="https://..." />
             </label>
 
-            <label class="field">
-              <span>Model (for Local Relay: auto, claude, codex, or agy)</span>
-              <input id="cfg-llm-model" type="text" placeholder="auto" />
+            <label id="llm-model-wrap" class="field">
+              <span>Model</span>
+              <input id="cfg-llm-model" type="text" placeholder="gemini-2.5-flash" />
             </label>
 
-            <label class="field">
+            <label id="llm-apikey-wrap" class="field">
               <span>API Key (leave blank for Local Relay / Ollama)</span>
               <div class="secret-row">
                 <input id="cfg-llm-apikey" type="password" placeholder="Optional for local models" autocomplete="off" />
@@ -230,6 +290,34 @@
               <span id="test-llm-result" class="test-result"></span>
             </div>
           </div>
+        </section>
+
+        <section class="panel">
+          <h3>General</h3>
+          <label class="toggle-row">
+            <span>Enable Proactive Agent</span>
+            <input id="cfg-enabled" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>OS Notification for Urgent (P0)</span>
+            <input id="cfg-notifyP0" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>OS Notification for Actionable (P1)</span>
+            <input id="cfg-notifyP1" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Prevent Chrome from discarding Teams/Outlook tabs</span>
+            <input id="cfg-protectTabs" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Watch Microsoft Teams</span>
+            <input id="cfg-watchTeams" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Watch Outlook Mail</span>
+            <input id="cfg-watchOutlook" type="checkbox" />
+          </label>
         </section>
 
         <section class="panel">

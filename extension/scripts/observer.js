@@ -166,9 +166,17 @@
         .map((l) => l.trim())
         .filter(Boolean);
 
+      // Strip Outlook avatar monogram (e.g. "J", "JM", "ก") rendered as the first text node
+      while (lines.length >= 3 && /^[A-Za-z0-9\u0E00-\u0E7F]{1,2}$/.test(lines[0])) {
+        lines.shift();
+      }
+
       const sender = lines[0] || '';
       const subject = lines[1] || aria.slice(0, 80);
-      const preview = lines.slice(2).join(' · ').slice(0, 240);
+      const previewLines = lines
+        .slice(2)
+        .filter((l) => !/^\d{1,2}:\d{2}(\s*(AM|PM))?$/i.test(l));
+      const preview = previewLines.join(' · ').slice(0, 260);
       const roomId = convId || slugify(`${sender}|${subject}`);
       if (!roomId || seen.has(roomId)) continue;
       seen.add(roomId);

@@ -12,7 +12,7 @@ import {
   putTriageItem,
   setMeta,
 } from './db.js';
-import { enrichWithLlm, generateDigestSummary, testLlmConnection } from './llm.js';
+import { askAgent, enrichWithLlm, generateDigestSummary, refineDraft, testLlmConnection } from './llm.js';
 import {
   getRelayState,
   probeRelayHealth,
@@ -748,6 +748,112 @@ function enrichItemComputedFields(item, config, now = Date.now()) {
   };
 }
 
+
+const NATIVE_HOST_NAME = 'com.m365lite.relay_manager';
+
+function extractPortFromWsUrl(wsUrl) {
+  try {
+    const u = new URL(wsUrl || 'ws://127.0.0.1:3865/ws');
+    const port = Number(u.port || 3865);
+    return Number.isInteger(port) && port > 1024 && port < 65535 ? port : 3865;
+  } catch {
+    return 3865;
+  }
+}
+
+async function handleRelayControl(action, extra = {}) {
+  const config = await loadProactiveConfig();
+  const port = extractPortFromWsUrl(extra.url || config.relay?.url);
+  const extensionId = chrome.runtime.id;
+
+  const tryNative = () =>
+    new Promise((resolve, reject) => {
+      if (!chrome.runtime?.sendNativeMessage) {
+        reject(new Error('Native messaging unavailable'));
+        return;
+      }
+      chrome.runtime.sendNativeMessage(
+        NATIVE_HOST_NAME,
+        { action, port, lines: extra.lines },
+        (response) => {
+          const lastErr = chrome.runtime.lastError;
+          if (lastErr) {
+            reject(new Error(lastErr.message || 'Native host error'));
+            return;
+          }
+          resolve(response || { ok: false, error: 'Empty native host response' });
+        }
+      );
+    });
+
+  try {
+    const res = await tryNative();
+    if (action === 'start' || action === 'restart') {
+      await ensureRelaySynced(config);
+    }
+    return { ...res, nativeHostAvailable: true, extensionId };
+  } catch (err) {
+    // Graceful fallback when Native Messaging Host has not been installed yet
+    const nativeErr = err instanceof Error ? err.message : String(err);
+    const health = await probeRelayHealth(config.relay?.url);
+
+    if (action === 'status') {
+      return {
+        ok: true,
+        nativeHostAvailable: false,
+        nativeError: nativeErr,
+        extensionId,
+        running: Boolean(health?.ok),
+        port,
+        autostart: false,
+        extensionConnected: Boolean(health?.extensionConnected),
+        installedClis: Array.isArray(health?.installedClis) ? health.installedClis : [],
+      };
+    }
+
+    if (action === 'stop' && health?.ok) {
+      try {
+        await fetch(`http://127.0.0.1:${port}/control/shutdown`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(2000),
+        });
+      } catch {
+        // Expected when socket closes during shutdown
+      }
+      return {
+        ok: true,
+        stopped: true,
+        running: false,
+        nativeHostAvailable: false,
+        extensionId,
+        installedClis: Array.isArray(health?.installedClis) ? health.installedClis : [],
+      };
+    }
+
+    return {
+      ok: false,
+      nativeHostAvailable: false,
+      extensionId,
+      running: Boolean(health?.ok),
+      error: 'Install the 1-Click Relay Helper first to Start / Restart / Auto-Start from Chrome.',
+      nativeError: nativeErr,
+    };
+  }
+}
+
+async function refineDraftForItem(itemId, instruction) {
+  const item = await getTriageItem(itemId);
+  if (!item) throw new Error('Item not found');
+  const config = await loadProactiveConfig();
+  const nextReply = await refineDraft(item, instruction, config);
+  item.suggestedReply = nextReply;
+  item.updatedAt = Date.now();
+  await putTriageItem(item);
+  await setMeta('lastLlmError', null);
+  broadcastInboxUpdated();
+  return item;
+}
+
 async function getAgentStatus() {
   const [config, tabs, lastScanAt, lastLlmError, items, meetings] = await Promise.all([
     loadProactiveConfig(),
@@ -1032,6 +1138,69 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         broadcastInboxUpdated();
         return { ok: true, removed };
       }
+
+      case 'M365_REFINE_DRAFT': {
+        const updated = await refineDraftForItem(msg.id, String(msg.instruction || 'Make it concise'));
+        return { ok: true, item: updated };
+      }
+
+      case 'M365_CHAT_HISTORY': {
+        const messages = await getMeta('chatHistory', []);
+        return { ok: true, messages: Array.isArray(messages) ? messages : [] };
+      }
+
+      case 'M365_CHAT_CLEAR': {
+        await setMeta('chatHistory', []);
+        return { ok: true, messages: [] };
+      }
+
+      case 'M365_CHAT_ASK': {
+        const prompt = String(msg.prompt || '').trim();
+        if (!prompt) return { ok: false, error: 'Prompt is empty' };
+        const [config, items, meetings, prevHistory, pinnedItem] = await Promise.all([
+          loadProactiveConfig(),
+          getAllTriageItems(),
+          getStoredMeetings(),
+          getMeta('chatHistory', []),
+          msg.pinnedItemId ? getTriageItem(msg.pinnedItemId) : Promise.resolve(null),
+        ]);
+        const history = Array.isArray(prevHistory) ? prevHistory.slice(-28) : [];
+        const userMsg = {
+          id: `u-${Date.now()}`,
+          role: 'user',
+          text: prompt,
+          pinnedTitle: pinnedItem?.title || null,
+          at: Date.now(),
+        };
+        const res = await askAgent({
+          prompt,
+          history,
+          items,
+          meetings: getTodaysMeetings(meetings),
+          pinnedItem,
+          config,
+        });
+        const assistantMsg = {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          text: res.reply,
+          suggestedDraft: res.suggestedDraft || '',
+          targetItemId: res.targetItemId || null,
+          provider: res.provider,
+          model: res.model,
+          at: Date.now(),
+        };
+        const nextHistory = [...history, userMsg, assistantMsg].slice(-30);
+        await setMeta('chatHistory', nextHistory);
+        await setMeta('lastLlmError', null);
+        return { ok: true, message: assistantMsg, messages: nextHistory };
+      }
+
+      case 'M365_RELAY_CONTROL':
+        return handleRelayControl(msg.action || 'status', {
+          url: msg.url,
+          lines: msg.lines,
+        });
 
       default:
         return null;

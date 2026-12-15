@@ -63,6 +63,7 @@ export async function startRelayServer({
   silent = false,
 } = {}) {
   let activeExtSocket = null;
+  let closeRelay = () => Promise.resolve();
   let extInfo = null;
   const pendingRpc = new Map();
 
@@ -132,6 +133,22 @@ export async function startRelayServer({
         }
         const data = await callExtensionRpc(body.method, body.params || {}, body.timeoutMs || 25_000);
         sendJson(res, 200, { ok: true, data });
+        return;
+      }
+
+      if (req.method === 'POST' && url.pathname === '/control/shutdown') {
+        const remote = req.socket?.remoteAddress || '';
+        const isLoopback = remote === '127.0.0.1' || remote === '::1' || remote === '::ffff:127.0.0.1';
+        if (!isLoopback) {
+          sendJson(res, 403, { error: 'Loopback only' });
+          return;
+        }
+        sendJson(res, 200, { ok: true, stopping: true });
+        setTimeout(() => {
+          closeRelay().then(() => {
+            if (!silent) process.exit(0);
+          });
+        }, 40);
         return;
       }
 
@@ -243,10 +260,7 @@ export async function startRelayServer({
 
   let closingPromise = null;
 
-  return {
-    server,
-    wss,
-    close: () => {
+  closeRelay = () => {
       if (closingPromise) return closingPromise;
       closingPromise = new Promise((resolve) => {
         clearInterval(heartbeat);
@@ -285,6 +299,11 @@ export async function startRelayServer({
         }
       });
       return closingPromise;
-    },
+  };
+
+  return {
+    server,
+    wss,
+    close: closeRelay,
   };
 }

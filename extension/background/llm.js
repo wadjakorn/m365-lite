@@ -310,3 +310,141 @@ export async function testLlmConnection(llmConfig) {
     sample: parsed,
   };
 }
+
+export async function refineDraft(item, instruction, config) {
+  if (!config?.llm || config.llm.provider === 'none') {
+    throw new Error('Configure an LLM provider (or Local Relay CLI) in Settings first.');
+  }
+
+  const langInstruction =
+    config.replyLanguage === 'th'
+      ? 'Write the reply in natural Thai.'
+      : config.replyLanguage === 'en'
+        ? 'Write the reply in natural English.'
+        : 'Match the language of the original message (Thai or English).';
+
+  const systemPrompt = [
+    'You are M365 Lite Proactive Agent refining a reply draft for Microsoft Teams or Outlook.',
+    'Return ONLY valid JSON: {"suggestedReply":"string"}',
+    'Keep the reply clear, polite, and ready for the user to review before sending.',
+    langInstruction,
+    config.llm.customInstructions ? `User tone instructions: ${config.llm.customInstructions}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const userPrompt = [
+    `Source: ${item.source === 'teams' ? 'Microsoft Teams' : 'Outlook Mail'}`,
+    `Title/Subject: ${item.title || ''}`,
+    item.sender ? `Sender: ${item.sender}` : '',
+    `Incoming message: ${item.summary || item.preview || ''}`,
+    item.suggestedReply ? `Current draft: ${item.suggestedReply}` : 'Current draft: (none yet)',
+    `Refinement instruction: ${instruction}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const rawText = await callProvider(config.llm, systemPrompt, userPrompt, { maxTokens: 450 });
+  try {
+    const parsed = extractJsonObject(rawText);
+    return String(parsed.suggestedReply || parsed.reply || rawText).trim().slice(0, 1000);
+  } catch {
+    return String(rawText || '').trim().slice(0, 1000);
+  }
+}
+
+export async function askAgent({ prompt, history = [], items = [], meetings = [], pinnedItem = null, config }) {
+  if (!config?.llm || config.llm.provider === 'none') {
+    throw new Error('Configure an LLM provider (or Local Relay CLI) in Settings to chat with the agent.');
+  }
+
+  const now = Date.now();
+  const active = (items || []).filter((i) => i.status === 'active' && i.priority !== 'noise');
+  const p0 = active.filter((i) => i.priority === 'P0');
+  const p1 = active.filter((i) => i.priority === 'P1');
+  const overdue = active.filter((i) => isFollowUpDue(i, config, now));
+
+  const langInstruction =
+    config.replyLanguage === 'th'
+      ? 'Respond in concise, helpful Thai.'
+      : config.replyLanguage === 'en'
+        ? 'Respond in concise, helpful English.'
+        : 'Respond in the same language the user used (Thai or English).';
+
+  const systemPrompt = [
+    'You are M365 Lite Proactive Agent inside the user\'s Chrome Side Panel.',
+    'You help triage Microsoft Teams chats, Outlook emails, follow-ups, and calendar meetings.',
+    'IMPORTANT: You NEVER auto-send messages; if the user asks to draft/reply, put the ready-to-paste reply in "suggestedDraft".',
+    'Return ONLY valid JSON with exact keys: {"reply":"string","suggestedDraft":"string"}',
+    'Keep "reply" concise and actionable (use short bullet points if summarizing). Leave "suggestedDraft" as empty string "" if no message draft is needed.',
+    langInstruction,
+    config.llm.customInstructions ? `User preferences: ${config.llm.customInstructions}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const itemSummary = [...p0, ...p1, ...active.filter((i) => i.priority === 'P2')]
+    .slice(0, 15)
+    .map(
+      (i) =>
+        `- [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] (${i.source}) ${i.title}${i.sender && i.sender !== i.title ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 150)}`
+    )
+    .join('\n');
+
+  const meetingSummary = (meetings || [])
+    .slice(0, 10)
+    .map((m) => `- ${m.timeLabel || ''} ${m.title || ''}`.trim())
+    .join('\n');
+
+  const pinnedBlock = pinnedItem
+    ? [
+        'PINNED FOCUS ITEM:',
+        `Source: ${pinnedItem.source}`,
+        `Title: ${pinnedItem.title}`,
+        pinnedItem.sender ? `Sender: ${pinnedItem.sender}` : '',
+        `Priority: ${pinnedItem.priority} (${pinnedItem.reason || ''})`,
+        `Preview/Summary: ${pinnedItem.summary || pinnedItem.preview || ''}`,
+        pinnedItem.suggestedReply ? `Current Draft: ${pinnedItem.suggestedReply}` : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
+  const recentTurns = (history || [])
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${String(m.text || '').slice(0, 300)}`)
+    .join('\n');
+
+  const userPrompt = [
+    `Inbox overview: P0 Urgent=${p0.length}, P1 Action=${p1.length}, Overdue Follow-ups=${overdue.length}, Active Total=${active.length}`,
+    pinnedBlock,
+    itemSummary ? `Active Inbox Items:\n${itemSummary}` : 'Active Inbox Items: (empty)',
+    meetingSummary ? `Today\'s Meetings:\n${meetingSummary}` : '',
+    recentTurns ? `Recent conversation:\n${recentTurns}` : '',
+    `User request: ${prompt}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
+  const rawText = await callProvider(config.llm, systemPrompt, userPrompt, { maxTokens: 750 });
+  try {
+    const parsed = extractJsonObject(rawText);
+    return {
+      ok: true,
+      reply: String(parsed.reply || parsed.summary || rawText).trim().slice(0, 2400),
+      suggestedDraft: String(parsed.suggestedDraft || '').trim().slice(0, 1000),
+      targetItemId: pinnedItem?.id || null,
+      provider: config.llm.provider,
+      model: config.llm.model || LLM_PRESETS[config.llm.provider]?.defaultModel || '',
+    };
+  } catch {
+    return {
+      ok: true,
+      reply: String(rawText || '').trim().slice(0, 2400),
+      suggestedDraft: '',
+      targetItemId: pinnedItem?.id || null,
+      provider: config.llm.provider,
+      model: config.llm.model || LLM_PRESETS[config.llm.provider]?.defaultModel || '',
+    };
+  }
+}

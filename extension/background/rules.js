@@ -377,16 +377,26 @@ export function evaluateRules(event, config) {
   }
 
   const lowerSender = String(event.sender || '').toLowerCase();
-  if (
-    priority === 'P1' &&
-    event.source === 'outlook' &&
-    (lowerSender.includes('noreply') ||
-      lowerSender.includes('no-reply') ||
-      lowerSender.includes('newsletter') ||
-      lowerSender.includes('notification@'))
-  ) {
+  const lowerFull = fullText.toLowerCase();
+  const isAutomatedMail =
+    lowerSender.includes('noreply') ||
+    lowerSender.includes('no-reply') ||
+    lowerSender.includes('do-not-reply') ||
+    lowerSender.includes('donotreply') ||
+    lowerSender.includes('newsletter') ||
+    lowerSender.includes('notification@') ||
+    lowerFull.includes('do not reply') ||
+    lowerFull.includes('automated message') ||
+    lowerFull.includes('ส่งอัตโนมัติ') ||
+    lowerFull.includes('อีเมลอัตโนมัติ') ||
+    lowerFull.includes('กรุณาอย่าตอบกลับ') ||
+    lowerFull.includes('ไม่ต้องตอบกลับ') ||
+    lowerFull.includes('ห้ามตอบกลับ') ||
+    lowerFull.includes('แจ้งเตือนอัตโนมัติ');
+
+  if (priority === 'P1' && event.source === 'outlook' && isAutomatedMail) {
     priority = 'P2';
-    reasons.push('Automated sender');
+    reasons.push('Automated / no-reply email');
   }
 
   return {

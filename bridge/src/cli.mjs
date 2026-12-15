@@ -17,6 +17,18 @@ import {
 import { startMcpServer } from './mcp.mjs';
 import { startRelayServer, DEFAULT_RELAY_PORT } from './relay.mjs';
 import { tryExtensionRpc } from './relay-client.mjs';
+import {
+  detectChromeExtensionIds,
+  disableAutoStart,
+  enableAutoStart,
+  getServiceStatus,
+  installNativeMessagingHost,
+  readRelayLogs,
+  restartRelayService,
+  startRelayService,
+  stopRelayService,
+  uninstallNativeMessagingHost,
+} from './service.mjs';
 
 function parseArgs(argv) {
   const positionals = [];
@@ -48,7 +60,8 @@ function printHelp() {
   console.log(`m365-lite — Local Browser Bridge CLI, MCP Server & Extension Relay
 
 Usage:
-  m365-lite relay [--port 3865]                     Start Local Relay (CLI Subscription LLM + Extension WS bridge)
+  m365-lite relay [--port 3865]                     Start Local Relay in foreground
+  m365-lite service <install|uninstall|start|stop|restart|status|enable-autostart|disable-autostart|logs>
   m365-lite login                                   Open Chrome to sign in once (for Playwright fallback)
   m365-lite status                                  Check connection / auth status for Teams & Outlook
   m365-lite mcp [--headed]                          Start MCP stdio server for AI agents
@@ -90,6 +103,45 @@ export async function runCli(argv = process.argv.slice(2)) {
 
   if (!group || group === 'help' || flags.help || flags.h) {
     printHelp();
+    return;
+  }
+
+  if (group === 'service') {
+    const port = flags.port ? Number(flags.port) : DEFAULT_RELAY_PORT;
+    let res;
+    if (action === 'status' || !action) {
+      res = await getServiceStatus({ port });
+    } else if (action === 'start') {
+      res = await startRelayService({ port });
+    } else if (action === 'stop') {
+      res = await stopRelayService({ port });
+    } else if (action === 'restart') {
+      res = await restartRelayService({ port });
+    } else if (action === 'enable-autostart') {
+      res = await enableAutoStart({ port });
+    } else if (action === 'disable-autostart') {
+      res = await disableAutoStart({ port });
+    } else if (action === 'logs') {
+      res = readRelayLogs(flags.lines ? Number(flags.lines) : 40);
+    } else if (action === 'detect-ext') {
+      res = { ok: true, extensionIds: detectChromeExtensionIds() };
+    } else if (action === 'install') {
+      const ids = flags['extension-id']
+        ? String(flags['extension-id']).split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+      const nativeRes = installNativeMessagingHost({ extensionIds: ids });
+      const autoRes = flags['no-autostart'] ? null : await enableAutoStart({ port });
+      const startRes = flags['no-start'] ? null : await startRelayService({ port });
+      res = { ok: true, nativeHost: nativeRes, autostart: autoRes?.autostart ?? false, service: startRes };
+    } else if (action === 'uninstall') {
+      const stopRes = await stopRelayService({ port });
+      const autoRes = await disableAutoStart({ port });
+      const nativeRes = uninstallNativeMessagingHost();
+      res = { ok: true, stopped: stopRes.stopped, autostart: autoRes.autostart, nativeHost: nativeRes };
+    } else {
+      throw new Error(`Unknown service action: ${action}`);
+    }
+    console.log(JSON.stringify(res, null, 2));
     return;
   }
 

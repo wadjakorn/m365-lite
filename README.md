@@ -4,8 +4,9 @@
 
 ```text
 m365-lite/
-├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage Side Panel + Digest + Relay Client)
-└── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge) + CLI + MCP Server (Playwright fallback)
+├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage + Side Panel Chat + Relay Control)
+├── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge + OS Service / Native Host) + CLI + MCP
+└── installers/  # 1-Click Installers สำหรับ Non-Tech User (macOS .command / Windows .bat)
 ```
 
 ---
@@ -24,7 +25,7 @@ m365-lite/
    - Outlook Calendar: https://outlook.cloud.microsoft/calendar/view/week
 4. **แนะนำ (ทำเป็นแอปแยกบน Dock / Taskbar):** เปิดแต่ละหน้าใน Chrome → เมนู **Cast, save, and share** → **Install page as app...** ตัว Extension จะทำงานในหน้าต่าง PWA ด้วยทันที
 
-### ฟีเจอร์ Proactive Chat & Notification Agent (v2.1)
+### ฟีเจอร์ Proactive Chat & Notification Agent (v2.2)
 
 - **Passive Real-Time Observer:** คอยดักข้อความ/เมลใหม่จาก Teams Chat Rail และ Outlook Mail List โดย **ไม่แย่งคลิกหน้าจอ** พร้อมตั้ง `autoDiscardable: false` ป้องกัน Chrome Memory Saver ปิดแท็บพื้นหลัง
 - **4-Tier Priority Triage (`P0 Urgent` / `P1 Actionable` / `P2 FYI` / `Noise`):**
@@ -36,6 +37,8 @@ m365-lite/
   - API Key เก็บเฉพาะใน `chrome.storage.local` บนเครื่องเท่านั้น (ไม่ sync ขึ้น cloud)
 - **Unreplied Follow-up Tracker:** จับรายการ `P0`/`P1` ที่ยังไม่ได้ตอบเกินเวลาที่กำหนด (ค่าเริ่มต้น `2` ชม.) แสดงแท็บ **Follow-ups** พร้อม badge `⏰` และส่งแจ้งเตือนแบบสุภาพครั้งเดียว
 - **Meeting-Aware Quiet Mode:** อ่านตารางนัดหมายจากแท็บ Outlook Calendar แบบ passive อัตโนมัติ พักแจ้งเตือนระหว่างประชุม (แสดง chip `In Meeting` ยกเว้น VIP P0) และรวมสรุปเป็น **Post-Meeting Catch-up** หลังจบประชุม
+- **Side Panel Interactive Chat (`✦ Chat`) & Quick Refine:** คุยถามสรุปแชท/เมล/ประชุม หรือกดปุ่ม **💬 Ask** บนการ์ดเพื่อเจาะจงข้อความนั้น พร้อมปุ่มปรับร่างคำตอบ 1 คลิก (`Shorter`, `Polite`, `Quick Ack`) และวางลงกล่องพิมพ์ได้ทันที (ไม่ auto-send)
+- **Subscription Brand & Model Picker:** เลือก Brand (`Claude`, `Codex`, `Antigravity`, `Auto`) และ Model Preset (`Haiku`, `Sonnet`, `Opus`, `gpt-5.4-mini`, `gemini-2.5-flash` ฯลฯ) จาก Dropdown ใน Settings ได้เลย
 - **Daily Digest (Morning / EOD Briefing):** แท็บ **Digest** ใน Side Panel แสดง KPI สรุป, รายการสำคัญ, ตารางประชุมวันนี้ พร้อมปุ่ม **✦ AI Summary** และตั้งเวลาแจ้งเตือน Morning (`09:00`) / EOD (`17:30`) ได้
 - **Chrome Side Panel — Proactive Triage Inbox:**
   - เปิดจากปุ่ม **✦ Proactive Triage Inbox** ใน Popup หรือปุ่มใน Floating Pill หรือคีย์ลัด `Option + Shift + I`
@@ -57,14 +60,23 @@ m365-lite/
 
 ## Part 2: Local Relay & Browser Bridge (Zero-Playwright MCP + AI CLI LLM)
 
-### โหมด Local Relay (แนะนำ — ไม่ต้องเปิด Playwright Chrome ซ้ำ + ใช้ CLI Subscription ได้)
+### โหมด Local Relay (แนะนำ — 1-Click Setup สำหรับ Non-Tech User)
 
-รัน Local Relay บน `127.0.0.1:3865`:
+**วิธีง่ายที่สุด (ไม่ต้องจำคำสั่ง Terminal):**
+- **macOS:** ดับเบิลคลิกไฟล์ `installers/Install M365 Lite Relay.command`
+- **Windows:** ดับเบิลคลิกไฟล์ `installers/Install-M365-Lite-Relay.bat`
 
+ตัวติดตั้งจะลงทะเบียน Chrome Native Helper + ตั้ง Auto-Start ตอนเปิดเครื่อง + สตาร์ท Relay ให้ทันที จากนั้นสามารถกด **▶ Start / ■ Stop / ↻ Restart / Auto-start / Logs** ได้จากใน Side Panel → ⚙ Settings โดยตรง
+
+**หรือสั่งผ่าน CLI เอง:**
 ```bash
 cd bridge
 pnpm install
-node ./bin/m365-lite.mjs relay
+node ./bin/m365-lite.mjs service install   # ลง Native Helper + เปิด Auto-Start + สตาร์ท Relay
+node ./bin/m365-lite.mjs service status    # เช็กสถานะ
+node ./bin/m365-lite.mjs service restart   # รีสตาร์ท
+node ./bin/m365-lite.mjs service stop      # หยุดการทำงาน
+node ./bin/m365-lite.mjs relay             # หรือรันแบบ foreground ใน terminal
 ```
 
 Local Relay ทำหน้าที่ 2 อย่างพร้อมกัน (ผูกเฉพาะ `127.0.0.1` เพื่อความปลอดภัย):
