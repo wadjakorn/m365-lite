@@ -1,9 +1,42 @@
 {
   "manifest_version": 3,
-  "name": "M365 Lite — Minimal Teams & Outlook UI",
-  "version": "1.1.0",
-  "description": "Clean, distraction-free UI overlay for Microsoft Teams Web and Outlook Web (Mail & Calendar). No IT admin consent required.",
-  "permissions": ["storage", "activeTab"],
+  "name": "M365 Lite — Minimal UI & Proactive Agent",
+  "version": "2.0.0",
+  "description": "Minimal UI overlay + Proactive Chat & Notification Triage Agent for Microsoft Teams Web and Outlook Web. Cross-OS, local-first, pluggable LLM.",
+  "permissions": [
+    "storage",
+    "unlimitedStorage",
+    "activeTab",
+    "tabs",
+    "alarms",
+    "notifications",
+    "sidePanel"
+  ],
+  "host_permissions": [
+    "https://teams.cloud.microsoft/*",
+    "https://teams.microsoft.com/*",
+    "https://outlook.cloud.microsoft/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.live.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.openai.com/*",
+    "https://api.anthropic.com/*",
+    "https://openrouter.ai/*",
+    "http://localhost/*",
+    "http://127.0.0.1/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ],
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
@@ -28,7 +61,11 @@
         "https://outlook.office365.com/*",
         "https://outlook.live.com/*"
       ],
-      "js": ["scripts/defaults.js", "scripts/content.js"],
+      "js": [
+        "scripts/defaults.js",
+        "scripts/content.js",
+        "scripts/observer.js"
+      ],
       "css": ["styles/minimal.css"],
       "run_at": "document_start"
     }

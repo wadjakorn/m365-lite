@@ -211,6 +211,10 @@
   }
 
   function navigateSection(section) {
+    if (section === 'inbox') {
+      chrome.runtime.sendMessage({ type: 'M365_OPEN_SIDEPANEL' }).catch(() => {});
+      return;
+    }
     if (section === 'search') {
       if (settings.enabled && settings.hideTopBar) {
         persistSettings({ hideTopBar: false });
@@ -494,6 +498,7 @@
         <div id="m365-menu" class="menu" role="dialog" aria-label="M365 Lite Quick Controls">
           <div class="sec-title">${APP_TYPE === 'outlook' ? 'Outlook' : 'Teams'} · Jump to</div>
           <div class="nav-row">${navButtons}</div>
+          <button class="nav-btn" data-nav="inbox" type="button" style="width:100%;margin-bottom:8px;background:rgba(99,102,241,0.28);border-color:rgba(99,102,241,0.5);">✦ Proactive Inbox (⌥⇧I)</button>
           <div class="divider"></div>
           <div class="sec-title">View</div>
           <button id="m365-opt-enabled" class="opt" data-toggle="enabled" type="button">
@@ -600,6 +605,9 @@
       e.preventDefault();
       persistSettings({ enabled: true, privacyBlur: !settings.privacyBlur });
       showToast(settings.privacyBlur ? 'Privacy Blur: ON' : 'Privacy Blur: OFF');
+    } else if (code === 'KeyI') {
+      e.preventDefault();
+      chrome.runtime.sendMessage({ type: 'M365_OPEN_SIDEPANEL' }).catch(() => {});
     } else if (code === 'KeyK') {
       e.preventDefault();
       navigateSection('search');

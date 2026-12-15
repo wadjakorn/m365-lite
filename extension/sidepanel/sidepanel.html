@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>M365 Lite — Proactive Inbox</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">M3</div>
+        <div>
+          <h1>Proactive Inbox</h1>
+          <div class="live-chips">
+            <span id="chip-teams" class="chip off" title="Open Teams Web tab to observe">Teams</span>
+            <span id="chip-outlook" class="chip off" title="Open Outlook Web tab to observe">Outlook</span>
+            <span id="chip-llm" class="chip llm">Rules Only</span>
+          </div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <button id="btn-scan" class="icon-btn" type="button" title="Scan open tabs now">↻</button>
+        <button id="btn-settings" class="icon-btn" type="button" title="Agent &amp; LLM Settings">⚙</button>
+      </div>
+    </header>
+
+    <div id="alert-banner" class="banner hidden"></div>
+
+    <!-- INBOX VIEW -->
+    <main id="view-inbox" class="view">
+      <nav class="tabs" id="filter-tabs">
+        <button class="tab active" data-filter="active" type="button">
+          Inbox <span id="cnt-active" class="cnt">0</span>
+        </button>
+        <button class="tab" data-filter="P0" type="button">
+          Urgent <span id="cnt-p0" class="cnt p0">0</span>
+        </button>
+        <button class="tab" data-filter="P1" type="button">
+          Action <span id="cnt-p1" class="cnt">0</span>
+        </button>
+        <button class="tab" data-filter="snoozed" type="button">
+          Snoozed <span id="cnt-snoozed" class="cnt">0</span>
+        </button>
+        <button class="tab" data-filter="done" type="button">
+          Done <span id="cnt-done" class="cnt">0</span>
+        </button>
+      </nav>
+
+      <div id="done-toolbar" class="subbar hidden">
+        <span class="muted">Completed items</span>
+        <button id="btn-clear-done" class="link-btn" type="button">Clear all done</button>
+      </div>
+
+      <section id="item-list" class="item-list"></section>
+
+      <div id="empty-state" class="empty hidden">
+        <div class="empty-title">All clear</div>
+        <p id="empty-desc" class="muted">
+          Keep your Teams or Outlook Web tab open — incoming unread messages will be triaged here automatically.
+        </p>
+        <div class="empty-actions">
+          <button id="btn-empty-teams" class="btn ghost" type="button">Open Teams</button>
+          <button id="btn-empty-outlook" class="btn ghost" type="button">Open Outlook</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- SETTINGS VIEW -->
+    <main id="view-settings" class="view hidden">
+      <div class="settings-head">
+        <h2>Agent &amp; LLM Settings</h2>
+        <button id="btn-back" class="link-btn" type="button">← Back to Inbox</button>
+      </div>
+
+      <form id="settings-form" class="settings-form">
+        <section class="panel">
+          <h3>General</h3>
+          <label class="toggle-row">
+            <span>Enable Proactive Agent</span>
+            <input id="cfg-enabled" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>OS Notification for Urgent (P0)</span>
+            <input id="cfg-notifyP0" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>OS Notification for Actionable (P1)</span>
+            <input id="cfg-notifyP1" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Prevent Chrome from discarding Teams/Outlook tabs</span>
+            <input id="cfg-protectTabs" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Watch Microsoft Teams</span>
+            <input id="cfg-watchTeams" type="checkbox" />
+          </label>
+          <label class="toggle-row">
+            <span>Watch Outlook Mail</span>
+            <input id="cfg-watchOutlook" type="checkbox" />
+          </label>
+        </section>
+
+        <section class="panel">
+          <h3>LLM Provider (Flexible · Local Only)</h3>
+          <p class="hint">
+            API keys are stored only in local device storage (never synced). Choose "Rules Only" for 100% offline triage.
+          </p>
+
+          <label class="field">
+            <span>Provider</span>
+            <select id="cfg-llm-provider">
+              <option value="none">Rules Only (Offline, No LLM)</option>
+              <option value="gemini">Google Gemini API</option>
+              <option value="openai">OpenAI API</option>
+              <option value="anthropic">Anthropic Claude API</option>
+              <option value="openrouter">OpenRouter API</option>
+              <option value="ollama">Ollama (Local)</option>
+              <option value="custom">Custom OpenAI-Compatible / Local Relay</option>
+            </select>
+          </label>
+
+          <div id="llm-fields" class="llm-fields">
+            <label class="field">
+              <span>Endpoint URL</span>
+              <input id="cfg-llm-endpoint" type="url" placeholder="https://..." />
+            </label>
+
+            <label class="field">
+              <span>Model</span>
+              <input id="cfg-llm-model" type="text" placeholder="gemini-2.5-flash" />
+            </label>
+
+            <label class="field">
+              <span>API Key (leave blank for Ollama / Local)</span>
+              <div class="secret-row">
+                <input id="cfg-llm-apikey" type="password" placeholder="Optional for local models" autocomplete="off" />
+                <button id="btn-toggle-key" class="btn ghost small" type="button">Show</button>
+              </div>
+            </label>
+
+            <label class="field">
+              <span>Reply &amp; Summary Language</span>
+              <select id="cfg-replyLanguage">
+                <option value="auto">Auto (match incoming message)</option>
+                <option value="th">Thai (ภาษาไทย)</option>
+                <option value="en">English</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Custom Tone / Instructions (optional)</span>
+              <textarea id="cfg-llm-instructions" rows="2" placeholder="e.g. ตอบสุภาพ กระชับ ใช้ครับ, ให้ความสำคัญกับทีม DevOps เป็นพิเศษ"></textarea>
+            </label>
+
+            <div class="test-row">
+              <button id="btn-test-llm" class="btn ghost" type="button">Test LLM Connection</button>
+              <span id="test-llm-result" class="test-result"></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>Triage Rules</h3>
+          <label class="field">
+            <span>VIP People / Chats (one per line or comma-separated → always P0)</span>
+            <textarea id="cfg-vipList" rows="2" placeholder="Boss Name, boss@company.com, Incident Room"></textarea>
+          </label>
+
+          <label class="field">
+            <span>Urgent Keywords (→ bump to P0)</span>
+            <textarea id="cfg-urgentKeywords" rows="2"></textarea>
+          </label>
+
+          <label class="field">
+            <span>Muted Rooms / Senders (always hidden as Noise)</span>
+            <textarea id="cfg-mutedRooms" rows="2" placeholder="Random Chat, Newsletter"></textarea>
+          </label>
+        </section>
+
+        <section class="panel">
+          <h3>Quiet Hours</h3>
+          <label class="toggle-row">
+            <span>Enable Quiet Hours (suppress OS popups)</span>
+            <input id="cfg-quiet-enabled" type="checkbox" />
+          </label>
+          <div class="time-grid">
+            <label class="field">
+              <span>Start</span>
+              <input id="cfg-quiet-start" type="time" value="20:00" />
+            </label>
+            <label class="field">
+              <span>End</span>
+              <input id="cfg-quiet-end" type="time" value="08:30" />
+            </label>
+          </div>
+          <label class="toggle-row">
+            <span>Allow VIP P0 to break Quiet Hours</span>
+            <input id="cfg-quiet-vip" type="checkbox" />
+          </label>
+        </section>
+
+        <div class="save-bar">
+          <button id="btn-save-settings" class="btn primary full" type="submit">Save Settings</button>
+        </div>
+      </form>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="../scripts/defaults.js"></script>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>

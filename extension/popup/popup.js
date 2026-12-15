@@ -72,6 +72,33 @@
     save({ sidebarWidth: value });
   });
 
+  document.getElementById('btn-open-inbox').addEventListener('click', async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab && tab.windowId && chrome.sidePanel && chrome.sidePanel.open) {
+        await chrome.sidePanel.open({ windowId: tab.windowId });
+        window.close();
+      } else {
+        setStatus('Side Panel requires Chrome 114+', true);
+      }
+    } catch (err) {
+      setStatus(err?.message || 'Unable to open Side Panel', true);
+    }
+  });
+
+  chrome.runtime.sendMessage({ type: 'M365_GET_STATUS' }, (st) => {
+    if (chrome.runtime.lastError || !st || !st.counts) return;
+    const badge = document.getElementById('inbox-badge');
+    if (!badge) return;
+    const p0 = st.counts.p0 || 0;
+    const total = p0 + (st.counts.p1 || 0);
+    if (total > 0) {
+      badge.textContent = p0 > 0 ? `${p0} urgent` : String(total);
+      badge.classList.toggle('urgent', p0 > 0);
+      badge.classList.remove('hidden');
+    }
+  });
+
   document.getElementById('btn-open-teams').addEventListener('click', () => {
     chrome.tabs.create({ url: 'https://teams.cloud.microsoft/' });
   });

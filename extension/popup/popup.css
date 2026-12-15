@@ -266,3 +266,44 @@ input[type="range"] {
   font-size: 11px;
   color: #34d399;
 }
+
+.proactive-cta {
+  margin-bottom: 10px;
+}
+
+.inbox-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: none;
+  border-radius: 10px;
+  padding: 9px 12px;
+  background: linear-gradient(135deg, #4f46e5, #0ea5e9);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: filter 120ms ease;
+}
+
+.inbox-btn:hover {
+  filter: brightness(1.08);
+}
+
+.inbox-badge {
+  background: rgba(17, 18, 22, 0.45);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+}
+
+.inbox-badge.urgent {
+  background: #ef4444;
+}
+
+.inbox-badge.hidden {
+  display: none;
+}
