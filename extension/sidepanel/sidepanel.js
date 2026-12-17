@@ -1600,10 +1600,11 @@
       );
       setTimeout(refresh, 4500);
     } else if (res.tabsPinged > 0) {
+      const cleanedNote = res.cleanedStale > 0 ? ` · Cleaned ${res.cleanedStale} old/canceled invite(s)` : '';
       showToast(
-        res.reconnected
+        (res.reconnected
           ? `Reconnected & scanning ${res.tabsPinged} tab(s)...`
-          : `Scanning ${res.tabsPinged} tab(s)...`
+          : `Scanning ${res.tabsPinged} tab(s)...`) + cleanedNote
       );
     } else if (res.woken > 0) {
       showToast(`Waking ${res.woken} sleeping tab(s) to scan...`);

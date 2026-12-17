@@ -200,7 +200,7 @@
         preview: preview || aria.slice(0, 200),
         unread,
         mentioned: lowerAria.includes('mentioned you') || lowerAria.includes('กล่าวถึงคุณ'),
-        ariaLabel: aria.slice(0, 280),
+        ariaLabel: aria.slice(0, 420),
         recentMessages: [],
       });
 

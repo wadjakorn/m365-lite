@@ -342,6 +342,206 @@ function matchesAny(haystack, needles) {
   return null;
 }
 
+const EN_MONTHS = {
+  january: 0, jan: 0,
+  february: 1, feb: 1,
+  march: 2, mar: 2,
+  april: 3, apr: 3,
+  may: 4,
+  june: 5, jun: 5,
+  july: 6, jul: 6,
+  august: 7, aug: 7,
+  september: 8, sep: 8, sept: 8,
+  october: 9, oct: 9,
+  november: 10, nov: 10,
+  december: 11, dec: 11,
+};
+
+const TH_MONTHS = {
+  'มกราคม': 0, 'ม.ค.': 0,
+  'กุมภาพันธ์': 1, 'ก.พ.': 1,
+  'มีนาคม': 2, 'มี.ค.': 2,
+  'เมษายน': 3, 'เม.ย.': 3,
+  'พฤษภาคม': 4, 'พ.ค.': 4,
+  'มิถุนายน': 5, 'มิ.ย.': 5,
+  'กรกฎาคม': 6, 'ก.ค.': 6,
+  'สิงหาคม': 7, 'ส.ค.': 7,
+  'กันยายน': 8, 'ก.ย.': 8,
+  'ตุลาคม': 9, 'ต.ค.': 9,
+  'พฤศจิกายน': 10, 'พ.ย.': 10,
+  'ธันวาคม': 11, 'ธ.ค.': 11,
+};
+
+function makeValidDate(year, month, day) {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  if (month < 0 || month > 11 || day < 1 || day > 31) return null;
+  const d = new Date(year, month, day);
+  if (d.getFullYear() !== year || d.getMonth() !== month || d.getDate() !== day) return null;
+  return d;
+}
+
+function extractCandidateDatesFromText(text, now = new Date()) {
+  const str = String(text || '');
+  const dates = [];
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const DAY_MS = 86_400_000;
+
+  // 1) ISO YYYY-MM-DD
+  for (const m of str.matchAll(/\b(20\d{2})-(\d{1,2})-(\d{1,2})\b/g)) {
+    const d = makeValidDate(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (d) dates.push(d);
+  }
+
+  // 2) English "Dec 15, 2026" or "December 15" (without year only if plausible within past 180d..future 180d)
+  for (const m of str.matchAll(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:,?\s*(20\d{2}))?\b/gi)) {
+    const month = EN_MONTHS[m[1].toLowerCase()];
+    const day = Number(m[2]);
+    let year = m[3] ? Number(m[3]) : now.getFullYear();
+    if (!m[3]) {
+      const candidate = makeValidDate(year, month, day);
+      if (candidate && candidate.getTime() - startOfToday < -180 * DAY_MS) year += 1;
+      else if (candidate && candidate.getTime() - startOfToday > 180 * DAY_MS) year -= 1;
+    }
+    const d = makeValidDate(year, month, day);
+    if (d) dates.push(d);
+  }
+
+  // 3) English "15 Dec 2026" or "15 December"
+  for (const m of str.matchAll(/\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?(?:,?\s*(20\d{2}))?\b/gi)) {
+    const day = Number(m[1]);
+    const month = EN_MONTHS[m[2].toLowerCase()];
+    let year = m[3] ? Number(m[3]) : now.getFullYear();
+    if (!m[3]) {
+      const candidate = makeValidDate(year, month, day);
+      if (candidate && candidate.getTime() - startOfToday < -180 * DAY_MS) year += 1;
+      else if (candidate && candidate.getTime() - startOfToday > 180 * DAY_MS) year -= 1;
+    }
+    const d = makeValidDate(year, month, day);
+    if (d) dates.push(d);
+  }
+
+  // 4) Thai "15 ธ.ค. 2569" / "15 ธันวาคม 2026" / "15 ธ.ค."
+  for (const m of str.matchAll(/(\d{1,2})\s*(มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม|ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.)(?:\s*(\d{4}))?/g)) {
+    const day = Number(m[1]);
+    const month = TH_MONTHS[m[2]];
+    let year = m[3] ? Number(m[3]) : now.getFullYear();
+    if (year > 2400) year -= 543;
+    if (!m[3]) {
+      const candidate = makeValidDate(year, month, day);
+      if (candidate && candidate.getTime() - startOfToday < -180 * DAY_MS) year += 1;
+      else if (candidate && candidate.getTime() - startOfToday > 180 * DAY_MS) year -= 1;
+    }
+    const d = makeValidDate(year, month, day);
+    if (d) dates.push(d);
+  }
+
+  // 5) Numeric slash dates (e.g. "Tue 12/15/2026" or "15/12/2026" or "12/15")
+  // Conservative: if both MM/DD and DD/MM are valid, include BOTH so a date is only considered past if ALL valid interpretations are in the past!
+  for (const m of str.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g)) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    let year = m[3] ? Number(m[3]) : now.getFullYear();
+    if (year < 100) year += 2000;
+    if (year > 2400) year -= 543;
+    if (year < 2000 || year > 2100) continue;
+
+    const dMDY = makeValidDate(year, a - 1, b);
+    const dDMY = makeValidDate(year, b - 1, a);
+    const resolveNoYear = (d) => {
+      if (!d || m[3]) return d;
+      if (d.getTime() - startOfToday < -180 * DAY_MS) return makeValidDate(year + 1, d.getMonth(), d.getDate());
+      if (d.getTime() - startOfToday > 180 * DAY_MS) return makeValidDate(year - 1, d.getMonth(), d.getDate());
+      return d;
+    };
+    if (dMDY) dates.push(resolveNoYear(dMDY));
+    if (dDMY && (!dMDY || dDMY.getTime() !== dMDY.getTime())) dates.push(resolveNoYear(dDMY));
+  }
+
+  return dates.filter(Boolean);
+}
+
+export function detectStaleOrNoiseMeetingMail(event, now = new Date()) {
+  if (!event || event.source !== 'outlook') return null;
+
+  const title = String(event.title || '').trim();
+  const lowerTitle = title.toLowerCase();
+  const combined = `${title} ${event.preview || ''} ${event.summary || ''} ${event.ariaLabel || ''} ${String(event.fullContext || '').slice(0, 800)}`;
+  const lowerAll = combined.toLowerCase();
+
+  // 1) Canceled meeting email
+  if (
+    /^(canceled|cancelled|ยกเลิก)\s*[:：\-]/i.test(title) ||
+    lowerAll.includes('this event has been canceled') ||
+    lowerAll.includes('this event has been cancelled') ||
+    lowerAll.includes('this meeting has been canceled') ||
+    lowerAll.includes('this meeting has been cancelled') ||
+    lowerAll.includes('event has been canceled') ||
+    lowerAll.includes('meeting has been canceled') ||
+    lowerAll.includes('event canceled') ||
+    lowerAll.includes('การประชุมนี้ถูกยกเลิก') ||
+    lowerAll.includes('นัดหมายนี้ถูกยกเลิก') ||
+    lowerAll.includes('ยกเลิกการประชุม')
+  ) {
+    return { isNoise: true, reason: 'Canceled meeting notification' };
+  }
+
+  // 2) Meeting RSVP response emails (Accepted / Declined / Tentative)
+  if (
+    /^(accepted|declined|tentative|ตอบรับ|ปฏิเสธ|ตอบรับชั่วคราว|ไม่แน่นอน)\s*[:：\-\(]/i.test(title) ||
+    lowerAll.includes('has accepted this invitation') ||
+    lowerAll.includes('has declined this invitation') ||
+    lowerAll.includes('tentatively accepted') ||
+    lowerAll.includes('ตอบรับคำเชิญ') ||
+    lowerAll.includes('ปฏิเสธคำเชิญ')
+  ) {
+    return { isNoise: true, reason: 'Meeting RSVP notification' };
+  }
+
+  // 3) Outlook explicit "already passed" indicator
+  if (
+    lowerAll.includes('event has already passed') ||
+    lowerAll.includes('this event is in the past') ||
+    lowerAll.includes('this meeting has already passed') ||
+    lowerAll.includes('meeting has ended') ||
+    lowerAll.includes('กิจกรรมนี้ผ่านไปแล้ว') ||
+    lowerAll.includes('นัดหมายนี้ผ่านไปแล้ว') ||
+    lowerAll.includes('การประชุมนี้ผ่านไปแล้ว')
+  ) {
+    return { isNoise: true, reason: 'Past meeting invite (already ended)' };
+  }
+
+  // 4) Meeting invite email whose meeting date has already passed
+  const isMeetingInvite =
+    /^(invitation|updated invitation|meeting invite|meeting forward notification|เชิญประชุม|คำเชิญประชุม|อัปเดตคำเชิญ)/i.test(title) ||
+    lowerAll.includes('microsoft teams meeting') ||
+    lowerAll.includes('teams meeting') ||
+    lowerAll.includes('join the meeting') ||
+    lowerAll.includes('join microsoft teams') ||
+    lowerAll.includes('meeting invitation') ||
+    lowerAll.includes('no response required') ||
+    lowerAll.includes('event reminder') ||
+    lowerAll.includes('calendar event') ||
+    lowerAll.includes('เชิญประชุม') ||
+    lowerAll.includes('คำเชิญประชุม') ||
+    lowerAll.includes('เข้าร่วมการประชุม') ||
+    /\b(when|organizer)\s*:/i.test(combined) ||
+    (/\b(mon|tue|wed|thu|fri|sat|sun)\b/i.test(combined) &&
+      /\d{1,2}:\d{2}\s*(am|pm)?\s*[-–toถึง]\s*\d{1,2}:\d{2}/i.test(combined));
+
+  if (isMeetingInvite) {
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const dates = extractCandidateDatesFromText(combined, now);
+    if (dates.length > 0) {
+      const latestMs = Math.max(...dates.map((d) => d.getTime()));
+      if (latestMs < startOfToday) {
+        return { isNoise: true, reason: 'Past meeting invite (already ended)' };
+      }
+    }
+  }
+
+  return null;
+}
+
 export function evaluateRules(event, config) {
   const roomText = `${event.title || ''} ${event.sender || ''}`;
   const fullText = `${event.title || ''} ${event.sender || ''} ${event.preview || ''} ${event.ariaLabel || ''}`;
@@ -357,6 +557,20 @@ export function evaluateRules(event, config) {
       isVip: false,
       isMuted: true,
       matchedRule: 'muted',
+    };
+  }
+
+  const staleMeeting = detectStaleOrNoiseMeetingMail(event);
+  if (staleMeeting && staleMeeting.isNoise) {
+    return {
+      priority: 'noise',
+      reason: staleMeeting.reason,
+      summary: event.preview || event.title || '',
+      actionRequired: false,
+      suggestedReply: '',
+      isVip: false,
+      isMuted: true,
+      matchedRule: 'stale_meeting',
     };
   }
 

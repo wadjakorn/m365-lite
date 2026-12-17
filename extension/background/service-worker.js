@@ -24,6 +24,7 @@ import {
 } from './relay-client.js';
 import {
   PRIORITY_RANK,
+  detectStaleOrNoiseMeetingMail,
   evaluateRules,
   findActiveMeeting,
   getFollowUpOverdueHours,
@@ -163,7 +164,9 @@ async function updateBadge() {
   }
 
   const items = await getAllTriageItems();
-  const active = items.filter((i) => i.status === 'active' && i.priority !== 'noise');
+  const active = items.filter(
+    (i) => i.status === 'active' && i.priority !== 'noise' && !detectStaleOrNoiseMeetingMail(i, new Date(now))
+  );
   const p0Count = active.filter((i) => i.priority === 'P0').length;
   const p1Count = active.filter((i) => i.priority === 'P1').length;
   const count = p0Count + p1Count;
@@ -326,6 +329,7 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
       title: event.title || existing?.title || '(Untitled)',
       sender: event.sender || existing?.sender || '',
       preview: event.preview || '',
+      ariaLabel: event.ariaLabel || existing?.ariaLabel || '',
       unread: true,
       mentioned: Boolean(event.mentioned),
       priority: triage.priority,
@@ -545,6 +549,30 @@ function computeDigestFingerprint(items, todaysMeetings, config, now = Date.now(
   });
 }
 
+async function cleanupStaleMeetingItems() {
+  const items = await getAllTriageItems();
+  const now = new Date();
+  let cleaned = 0;
+  for (const item of items) {
+    if (!item || item.source !== 'outlook') continue;
+    if (item.status !== 'active' && item.status !== 'snoozed') continue;
+    const stale = detectStaleOrNoiseMeetingMail(item, now);
+    if (stale && stale.isNoise) {
+      item.priority = 'noise';
+      item.status = 'muted';
+      item.reason = stale.reason;
+      item.actionRequired = false;
+      await putTriageItem(item);
+      cleaned++;
+    }
+  }
+  if (cleaned > 0) {
+    await updateBadge();
+    broadcastInboxUpdated();
+  }
+  return cleaned;
+}
+
 async function buildDigestPayload(configOverride) {
   const [config, items, meetings, cachedAiDigest] = await Promise.all([
     configOverride ? Promise.resolve(configOverride) : loadProactiveConfig(),
@@ -650,6 +678,7 @@ async function triggerScanOnTabs({ autoOpen = false } = {}) {
       // Tab may still be loading or on a sign-in redirect
     }
   }
+  const cleanedStale = await cleanupStaleMeetingItems();
   return {
     disabled: false,
     tabsPinged: pinged,
@@ -657,6 +686,7 @@ async function triggerScanOnTabs({ autoOpen = false } = {}) {
     reconnected,
     woken,
     opened,
+    cleanedStale,
   };
 }
 
@@ -1211,6 +1241,7 @@ async function getAgentStatus() {
 // Lifecycle listeners
 chrome.runtime.onInstalled.addListener(async () => {
   await ensureAlarms();
+  await cleanupStaleMeetingItems();
   await protectOpenTabs();
   await ensureRelaySynced();
   await updateBadge();
@@ -1218,6 +1249,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.runtime.onStartup.addListener(async () => {
   await ensureAlarms();
+  await cleanupStaleMeetingItems();
   await protectOpenTabs();
   await ensureRelaySynced();
   await updateBadge();
@@ -1345,6 +1377,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return buildDigestPayload();
 
       case 'M365_GENERATE_DIGEST_AI': {
+        await cleanupStaleMeetingItems();
         const [config, items, meetings, cachedAiDigest] = await Promise.all([
           loadProactiveConfig(),
           getAllTriageItems(),
