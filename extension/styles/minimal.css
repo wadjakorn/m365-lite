@@ -131,11 +131,14 @@ html.m365-enabled.m365-app-teams.m365-blur #chat-pane-list [data-tid="message-bo
 
 /* 1. Hide far-left M365 App Rail (Mail, Calendar, People, To Do, Copilot) */
 html.m365-enabled.m365-app-outlook.m365-hide-appbar #LeftRail,
-html.m365-enabled.m365-app-outlook.m365-hide-appbar [data-app-section="LeftRail"] {
+html.m365-enabled.m365-app-outlook.m365-hide-appbar [data-app-section="LeftRail"],
+html.m365-enabled.m365-app-outlook.m365-hide-appbar div:has(> #LeftRail):not(:has(#MainModule)):not(:has([data-app-section="MessageList"])):not(:has(#MailList)):not(:has([data-app-section="CalendarModuleSurface"])),
+html.m365-enabled.m365-app-outlook.m365-hide-appbar div:has(> [data-app-section="LeftRail"]):not(:has(#MainModule)):not(:has([data-app-section="MessageList"])):not(:has(#MailList)):not(:has([data-app-section="CalendarModuleSurface"])) {
   display: none !important;
   width: 0 !important;
   min-width: 0 !important;
   max-width: 0 !important;
+  flex: 0 0 0px !important;
   overflow: hidden !important;
 }
 
@@ -163,13 +166,20 @@ html.m365-enabled.m365-app-outlook.m365-hide-ribbon #RibbonRoot {
   overflow: hidden !important;
 }
 
-/* 4. Focus Mode: Hide Folder / Navigation Pane */
+/* 4. Focus Mode: Hide Folder / Navigation Pane (and its column wrapper so Mail List shifts flush left) */
 html.m365-enabled.m365-app-outlook.m365-hide-sidebar [data-app-section="NavigationPane"],
-html.m365-enabled.m365-app-outlook.m365-hide-sidebar #leftPaneContainer {
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar [data-app-section="CalendarLeftNavigationPane"],
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar #leftPaneContainer,
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar div:has(> [data-app-section="NavigationPane"]):not(:has([data-app-section="MessageList"])):not(:has(#MailList)):not(:has([data-app-section="MailReadCompose"])):not(:has([data-app-section="CalendarModuleSurface"])):not(:has(#LeftRail)),
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar div:has(> [data-app-section="CalendarLeftNavigationPane"]):not(:has([data-app-section="CalendarModuleSurface"])):not(:has(#LeftRail)),
+html.m365-enabled.m365-app-outlook.m365-hide-sidebar div:has(> #leftPaneContainer):not(:has([data-app-section="MessageList"])):not(:has(#MailList)):not(:has([data-app-section="MailReadCompose"])):not(:has([data-app-section="CalendarModuleSurface"])):not(:has(#LeftRail)) {
   display: none !important;
   width: 0 !important;
   min-width: 0 !important;
   max-width: 0 !important;
+  flex: 0 0 0px !important;
+  margin-left: 0 !important;
+  padding-left: 0 !important;
   overflow: hidden !important;
 }
 

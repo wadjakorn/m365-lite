@@ -59,24 +59,60 @@
     root.style.setProperty('--m365-sidebar-width', `${settings.sidebarWidth}px`);
   }
 
+  const PATCHED_STYLE_PROPS = [
+    'grid-template-columns',
+    'grid-template-rows',
+    'display',
+    'width',
+    'min-width',
+    'max-width',
+    'flex',
+    'flex-basis',
+    'margin-left',
+    'padding-left',
+    'left',
+    'right',
+    'overflow',
+  ];
+
   function rememberGridStyle(el) {
     if (!originalGridStyles.has(el)) {
-      originalGridStyles.set(el, {
-        gridTemplateColumns: el.style.gridTemplateColumns || '',
-        gridTemplateRows: el.style.gridTemplateRows || '',
-      });
+      const saved = {};
+      for (const prop of PATCHED_STYLE_PROPS) {
+        saved[prop] = {
+          value: el.style.getPropertyValue(prop),
+          priority: el.style.getPropertyPriority(prop),
+        };
+      }
+      originalGridStyles.set(el, saved);
     }
+  }
+
+  function patchLayoutStyles(el, styleMap) {
+    if (!el) return;
+    rememberGridStyle(el);
+    for (const [prop, val] of Object.entries(styleMap)) {
+      el.style.setProperty(prop, val, 'important');
+    }
+    el.setAttribute('data-m365-grid-patched', '1');
   }
 
   function restoreAllGridOverrides() {
     document.querySelectorAll('[data-m365-grid-patched="1"]').forEach((el) => {
       const orig = originalGridStyles.get(el);
       if (orig) {
-        el.style.gridTemplateColumns = orig.gridTemplateColumns;
-        el.style.gridTemplateRows = orig.gridTemplateRows;
+        for (const prop of PATCHED_STYLE_PROPS) {
+          const entry = orig[prop];
+          if (entry && entry.value) {
+            el.style.setProperty(prop, entry.value, entry.priority || '');
+          } else {
+            el.style.removeProperty(prop);
+          }
+        }
       } else {
-        el.style.removeProperty('grid-template-columns');
-        el.style.removeProperty('grid-template-rows');
+        for (const prop of PATCHED_STYLE_PROPS) {
+          el.style.removeProperty(prop);
+        }
       }
       el.removeAttribute('data-m365-grid-patched');
     });
@@ -88,11 +124,17 @@
         nav: document.querySelector('#LeftRail') || document.querySelector('[data-app-section="LeftRail"]'),
         titleBar: document.querySelector('#OwaTitleBar, #O365_NavHeader, #SuiteNavWrapper, #o365header, [role="banner"]'),
         ribbon: document.querySelector('[data-app-section="Ribbon"]') || document.querySelector('#RibbonRoot'),
-        midNav: document.querySelector('[data-app-section="NavigationPane"]') || document.querySelector('#leftPaneContainer'),
+        midNav:
+          document.querySelector('[data-app-section="NavigationPane"]') ||
+          document.querySelector('[data-app-section="CalendarLeftNavigationPane"]') ||
+          document.querySelector('#leftPaneContainer') ||
+          document.querySelector('#MainModule [role="navigation"]') ||
+          document.querySelector('[aria-label="Navigation pane" i]'),
         main:
-          document.querySelector('[data-app-section="MailReadCompose"]') ||
           document.querySelector('[data-app-section="MessageList"]') ||
+          document.querySelector('#MailList') ||
           document.querySelector('[data-app-section="CalendarModuleSurface"]') ||
+          document.querySelector('[data-app-section="MailReadCompose"]') ||
           document.querySelector('#MainModule'),
       };
     }
@@ -112,9 +154,185 @@
     };
   }
 
+  function collapseExclusivePaneAncestors(paneEl, mainEl, protectedEl) {
+    if (!paneEl || !mainEl) return null;
+    let cur = paneEl;
+    let highest = paneEl;
+    for (let depth = 0; depth < 8; depth++) {
+      const parent = cur.parentElement;
+      if (!parent || parent === document.body || parent === document.documentElement) break;
+      if (parent.contains(mainEl)) {
+        // parent is the Lowest Common Ancestor (shell) containing both pane and main
+        break;
+      }
+      if (protectedEl && parent.contains(protectedEl)) {
+        break;
+      }
+      highest = parent;
+      cur = parent;
+    }
+
+    const collapseCss = {
+      display: 'none',
+      width: '0px',
+      'min-width': '0px',
+      'max-width': '0px',
+      flex: '0 0 0px',
+      'margin-left': '0px',
+      'padding-left': '0px',
+      overflow: 'hidden',
+    };
+
+    patchLayoutStyles(highest, collapseCss);
+
+    // Also collapse an immediately following thin resize splitter if present
+    const nextSib = highest.nextElementSibling;
+    if (
+      nextSib &&
+      !nextSib.contains(mainEl) &&
+      !(protectedEl && nextSib.contains(protectedEl))
+    ) {
+      const sibRect = nextSib.getBoundingClientRect();
+      const role = nextSib.getAttribute('role') || '';
+      if (
+        role === 'separator' ||
+        (sibRect.width > 0 && sibRect.width <= 16 && (nextSib.innerText || '').trim() === '')
+      ) {
+        patchLayoutStyles(nextSib, collapseCss);
+      }
+    }
+
+    return highest.parentElement;
+  }
+
+  function collapseOutlookGaps() {
+    const { nav, midNav, main } = findLayoutAreas();
+    if (!main) return;
+
+    const protectedNav = !settings.hideAppBar ? nav : null;
+
+    // 1. Collapse App Rail exclusive wrappers if hideAppBar is ON
+    let appRailShell = null;
+    if (settings.hideAppBar && nav) {
+      appRailShell = collapseExclusivePaneAncestors(nav, main, null);
+    }
+
+    // 2. Collapse Folder / Navigation Pane exclusive wrappers + splitter if hideSidebar is ON
+    let folderShell = null;
+    if (settings.hideSidebar && midNav) {
+      folderShell = collapseExclusivePaneAncestors(midNav, main, protectedNav);
+    }
+
+    if (!settings.hideSidebar && !settings.hideAppBar) return;
+
+    const navRect = protectedNav ? protectedNav.getBoundingClientRect() : null;
+    const expectedLeft = navRect && navRect.width > 0 ? Math.round(navRect.right) : 0;
+
+    // 3. If common shell(s) use CSS Grid, collapse any leading gap column track
+    const shellsToCheck = [folderShell, appRailShell].filter(Boolean);
+    for (const shell of shellsToCheck) {
+      if (main.getBoundingClientRect().left <= expectedLeft + 12) break;
+      const cs = getComputedStyle(shell);
+      if (!cs.display.includes('grid')) continue;
+      const cols = cs.gridTemplateColumns.trim().split(/\s+/).filter(Boolean);
+      if (cols.length < 2) continue;
+      const updated = cols.slice();
+      let changed = false;
+      if (settings.hideAppBar && parseFloat(updated[0]) > 0 && (!protectedNav || !shell.contains(protectedNav))) {
+        updated[0] = '0px';
+        changed = true;
+      }
+      if (settings.hideSidebar) {
+        const idx = protectedNav && shell.contains(protectedNav) && updated.length >= 3 ? 1 : 0;
+        if (parseFloat(updated[idx]) > 0) {
+          updated[idx] = '0px';
+          changed = true;
+        }
+      }
+      if (changed) {
+        updated[updated.length - 1] = '1fr';
+        patchLayoutStyles(shell, { 'grid-template-columns': updated.join(' ') });
+      }
+    }
+
+    // 4. Final geometry sweep: if Mail List / Calendar still has a left gap > 12px,
+    // collapse empty left-side wrapper siblings or remove left margin/padding/offset pushing it right
+    let cur = main;
+    for (let depth = 0; depth < 8 && cur && cur !== document.body && cur !== document.documentElement; depth++) {
+      const mainRect = main.getBoundingClientRect();
+      const gap = mainRect.left - expectedLeft;
+      if (gap <= 12) break;
+
+      const cs = getComputedStyle(cur);
+      const ml = parseFloat(cs.marginLeft) || 0;
+      if (ml >= 12) {
+        patchLayoutStyles(cur, { 'margin-left': '0px' });
+        continue;
+      }
+
+      const pl = parseFloat(cs.paddingLeft) || 0;
+      const curRect = cur.getBoundingClientRect();
+      if (pl >= 12 && curRect.left <= expectedLeft + 12 && curRect.left + pl >= mainRect.left - 8) {
+        patchLayoutStyles(cur, { 'padding-left': '0px' });
+        continue;
+      }
+
+      if (cs.position === 'absolute' || cs.position === 'relative') {
+        const leftPx = parseFloat(cs.left) || 0;
+        if (leftPx >= 12 && Math.abs(leftPx - gap) <= 40) {
+          const patch = { left: `${expectedLeft}px` };
+          if (cs.position === 'absolute') {
+            patch.right = '0px';
+            patch.width = 'auto';
+          }
+          patchLayoutStyles(cur, patch);
+          continue;
+        }
+      }
+
+      // Check empty preceding sibling occupying the left gap (e.g., an empty folder pane host)
+      let prev = cur.previousElementSibling;
+      let collapsedSib = false;
+      while (prev) {
+        if (
+          !prev.contains(main) &&
+          !(protectedNav && prev.contains(protectedNav))
+        ) {
+          const pr = prev.getBoundingClientRect();
+          const txt = (prev.innerText || '').trim();
+          const hasVisibleContent = txt.length > 0 && pr.width > 16;
+          if (
+            pr.width > 0 &&
+            pr.right <= mainRect.left + 8 &&
+            (!hasVisibleContent || (settings.hideSidebar && midNav && prev.contains(midNav)))
+          ) {
+            patchLayoutStyles(prev, {
+              display: 'none',
+              width: '0px',
+              'min-width': '0px',
+              'max-width': '0px',
+              flex: '0 0 0px',
+              overflow: 'hidden',
+            });
+            collapsedSib = true;
+          }
+        }
+        prev = prev.previousElementSibling;
+      }
+      if (collapsedSib && main.getBoundingClientRect().left <= expectedLeft + 12) break;
+
+      cur = cur.parentElement;
+    }
+  }
+
   function collapseGridIfGapped() {
     restoreAllGridOverrides();
-    if (!settings.enabled || APP_TYPE !== 'teams') return;
+    if (!settings.enabled) return;
+    if (APP_TYPE === 'outlook') {
+      collapseOutlookGaps();
+      return;
+    }
+    if (APP_TYPE !== 'teams') return;
 
     const { nav, titleBar, midNav, main } = findLayoutAreas();
     const shell =

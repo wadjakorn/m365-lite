@@ -935,9 +935,17 @@ async function handleRelayRpc(method, params = {}) {
   }
 
   if (method === 'm365_debug_dom') {
-    const target = params.target === 'outlook' ? 'outlook' : 'teams';
-    const tab = target === 'outlook' ? outlookTabs[0] : teamsTabs[0];
-    if (!tab) throw new Error(`No open ${target} tab in Chrome`);
+    const rawTarget = String(params.target || 'teams').toLowerCase();
+    const isOutlook = rawTarget === 'outlook' || rawTarget === 'mail' || rawTarget === 'calendar';
+    let tab = teamsTabs[0];
+    if (isOutlook) {
+      if (rawTarget === 'calendar') {
+        tab = outlookTabs.find((t) => (t.url || '').includes('/calendar')) || outlookTabs[0];
+      } else {
+        tab = outlookTabs.find((t) => (t.url || '').includes('/mail') && !(t.url || '').includes('/calendar')) || outlookTabs[0];
+      }
+    }
+    if (!tab) throw new Error(`No open ${rawTarget} tab in Chrome`);
     return sendTabRpc(tab, method, params);
   }
 
