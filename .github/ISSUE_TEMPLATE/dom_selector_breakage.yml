@@ -1,0 +1,27 @@
+name: DOM Selector Breakage (Teams / Outlook Update)
+description: Report when a Microsoft Teams or Outlook Web update breaks a layout rule or MCP tool
+labels: ["bug", "dom-selectors"]
+body:
+  - type: dropdown
+    id: app
+    attributes:
+      label: Web App
+      options:
+        - Microsoft Teams Web (teams.cloud.microsoft)
+        - Outlook Mail Web (outlook.cloud.microsoft/mail)
+        - Outlook Calendar Web (outlook.cloud.microsoft/calendar)
+    validations:
+      required: true
+  - type: input
+    id: feature
+    attributes:
+      label: Affected feature or MCP tool
+      placeholder: "e.g. Hide Folders, teams_read_chat, mail_manage_emails"
+    validations:
+      required: true
+  - type: textarea
+    id: debug_json
+    attributes:
+      label: Sanitized DOM Debug Output
+      description: Click "Copy DOM Debug" in the Extension Popup (or run `m365-lite debug`). Redact any personal/org info before pasting.
+      render: json

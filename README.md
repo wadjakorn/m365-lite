@@ -1,20 +1,23 @@
 # M365 Lite — Minimal UI + Proactive Agent + Local Relay & MCP Bridge
 
-ชุดเครื่องมือสำหรับใช้งาน **Microsoft Teams Web (1:1 & Group Chat)** และ **Outlook Web (Mail & Calendar)** แบบเบา สะอาดตา พร้อม **Proactive Chat & Notification Agent** ใน Chrome Extension (รองรับทุก OS) และ **Local Relay + MCP Bridge** โดย **ไม่ต้องรอ IT Admin อนุมัติ Entra ID App**
+> 🌐 **Language:** **English** · [ภาษาไทย](README.th.md) | [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![CI](https://github.com/wadjakorn/m365-lite/actions/workflows/ci.yml/badge.svg)](https://github.com/wadjakorn/m365-lite/actions/workflows/ci.yml)
+
+A lightweight, local-first toolkit for **Microsoft Teams Web (1:1 & Group Chat)** and **Outlook Web (Mail & Calendar)** — combining a distraction-free Minimal UI Chrome Extension, an AI **Proactive Triage & Follow-up Agent**, and a **Zero-Playwright Local Relay + MCP Server** for AI coding agents. **No Entra ID / IT Admin app registration required.**
 
 ```text
 m365-lite/
 ├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage + Side Panel Chat + Relay Control)
 ├── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge + OS Service / Native Host) + CLI + MCP
-├── installers/  # 1-Click Installers สำหรับ Non-Tech User (macOS .command / Windows .bat)
-└── docs/        # ตัวอย่างภาพหน้าจอ UI (Mock Data)
+├── installers/  # 1-Click Installers for non-technical users (macOS .command / Windows .bat)
+├── scripts/     # Automated verification & test suite
+└── docs/        # UI Preview screenshots (fictional mock data)
 ```
 
 ---
 
-## UI Preview (v2.5)
+## UI Preview (v2.6)
 
-> ตัวอย่างหน้าจอจริงของ Chrome Extension (ใช้ข้อมูลจำลอง / Mock Data) รองรับทั้ง **Dark Mode** และ **Light Mode**
+> Actual Chrome Extension screenshots rendered with fictional mock data. Supports both **Dark** and **Light** modes.
 
 <table>
   <tr>
@@ -57,119 +60,105 @@ m365-lite/
 
 ## Part 1: Chrome Extension (Minimal UI + Proactive Triage Agent)
 
-ทำงานบน **macOS, Windows และ Linux** ที่ใช้ Chrome / Edge / Brave / Arc (RAM เพิ่มเติมต่ำ ใช้ login ของ Chrome ปกติ ไม่ต้องเปิด browser ซ้ำ)
+Works across **macOS, Windows, and Linux** on Chrome, Edge, Brave, and Arc. Reuses your existing browser session with minimal memory overhead.
 
-### วิธีติดตั้ง / อัปเดต
+### Installation
 
-1. เปิด Chrome → ไปที่ `chrome://extensions`
-2. เปิด **Developer mode** (มุมขวาบน) → กด **Load unpacked** → เลือกโฟลเดอร์ `extension/` ใน repo นี้ (หากติดตั้งไว้แล้วกดปุ่ม **↻ Reload** ที่การ์ด M365 Lite)
-3. เปิดใช้งานได้เลยทั้ง:
+1. Open `chrome://extensions` in Chrome (or your Chromium browser).
+2. Enable **Developer mode** (top right) → click **Load unpacked** → select the `extension/` folder from this repo.
+3. Open your M365 web apps:
    - Teams Web: https://teams.cloud.microsoft/
    - Outlook Mail: https://outlook.cloud.microsoft/mail/
    - Outlook Calendar: https://outlook.cloud.microsoft/calendar/view/week
-4. **แนะนำ (ทำเป็นแอปแยกบน Dock / Taskbar):** เปิดแต่ละหน้าใน Chrome → เมนู **Cast, save, and share** → **Install page as app...** ตัว Extension จะทำงานในหน้าต่าง PWA ด้วยทันที
+4. **Optional PWA tip:** In Chrome menu → **Cast, save, and share** → **Install page as app...** to run Teams / Outlook as clean standalone Dock/Taskbar apps with M365 Lite active.
 
-### ฟีเจอร์ Proactive Chat & Notification Agent (v2.6)
+### Key Features (v2.6)
 
-- **Passive Real-Time Observer:** คอยดักข้อความ/เมลใหม่จาก Teams Chat Rail และ Outlook Mail List โดย **ไม่แย่งคลิกหน้าจอ** พร้อมตั้ง `autoDiscardable: false` ป้องกัน Chrome Memory Saver ปิดแท็บพื้นหลัง
+- **Distraction-Free Minimal UI:** Toggle **Lite Mode** (Master switch that remembers your layout preferences) to hide the App Rail, Top Bar, Outlook Ribbon, Folder/Chat Sidebar (collapsing cleanly flush-left), Clutter/Copilot banners, enable Compact Density, or blur sensitive content with **Privacy Blur**.
+- **Passive Real-Time Observer:** Watches Teams Chat Rail and Outlook Mail List without stealing focus or clicking around, and marks tabs `autoDiscardable: false` so Chrome Memory Saver will not kill background tabs.
 - **4-Tier Priority Triage (`P0 Urgent` / `P1 Actionable` / `P2 FYI` / `Noise`):**
-  - คัดกรองเบื้องต้นด้วย Rule Engine (VIP List, `@mention`, Urgent Keywords, Muted Rooms, Quiet Hours) — **ใช้งานได้ทันทีแม้ไม่ได้ใส่ API Key (โหมด Rules Only ออฟไลน์ 100%)**
-  - เก็บ state และประวัติ deduplication ใน **IndexedDB** (อยู่ข้ามการปิดเปิด Chrome และไม่ส่งซ้ำ)
-- **Flexible Pluggable LLM (ตั้งค่าเองได้ใน ⚙ Settings ของ Side Panel):**
-  - **Local Relay — AI CLI Subscription:** ใช้ subscription ที่มีอยู่แล้วบนเครื่อง (`claude`, `codex`, `agy`) โดยไม่ต้องจ่าย API key แยก
-  - **Direct Providers:** Rules Only (Offline), Google Gemini API, OpenAI API, Anthropic Claude API, OpenRouter, Ollama (Local), Custom OpenAI-Compatible Endpoint
-  - API Key เก็บเฉพาะใน `chrome.storage.local` บนเครื่องเท่านั้น (ไม่ sync ขึ้น cloud)
+  - Works **100% offline with Rules Only** (VIP List, `@mention`, Urgent Keywords, Muted Rooms, Quiet Hours) — no API key required.
+  - Persistent state and deduplication stored locally in **IndexedDB**.
 - **Unreplied Follow-up Tracker (Teams + Outlook):**
-  - จับรายการ `P0`/`P1` ที่ยังไม่ได้ตอบเกินเวลาที่กำหนด (ค่าเริ่มต้น `2` ชม.) แสดงในแท็บ **Follow-ups** พร้อมแจ้งเตือนแบบสุภาพครั้งเดียว
-  - **Read-but-Unreplied Teams Tracker:** ตรวจจับแชท Teams วันนี้ที่เปิดอ่านแล้วแต่ยังไม่ได้ตอบ (1:1 DM, คำถาม/คำขอในกลุ่ม, VIP/`@mention`, หรือ Draft ที่พิมพ์ค้างไว้) พร้อมกรองข้อความปิดท้ายอย่าง `ok` / `ขอบคุณครับ` ออกให้
-  - **Auto-Clear on Reply:** เมื่อตอบกลับใน Teams Web แล้ว (`You:` / `คุณ:`) ระบบจะปิดการ์ดเป็น **Done** ให้อัตโนมัติ
-- **Meeting-Aware Quiet Mode:** อ่านตารางนัดหมายจากแท็บ Outlook Calendar แบบ passive อัตโนมัติ พักแจ้งเตือนระหว่างประชุม (แสดง chip `In Meeting` ยกเว้น VIP P0) และรวมสรุปเป็น **Post-Meeting Catch-up** หลังจบประชุม
-- **Side Panel Interactive Chat (`✦ Chat`) v2 & Quick Refine:**
-  - **Per-Item Threads & Focus Card:** แยกห้องคุยอิสระต่อรายการ (`item:<id>`), `General Inbox` และ Custom Topic Threads พร้อม Focus Card ด้านบน (เปลี่ยนเมล/แชทที่โฟกัสได้ทันที, กด **Open**, หรือกด **📄 Read Full** ดึงเนื้อหาเมลเต็ม/ข้อความแชทล่าสุดจากแท็บ Chrome)
-  - **Quote-Reply, Notes (Agent Memory) & Markdown:** กด **↩ Reply** อ้างอิงข้อความเฉพาะจุด, กด **📌 Note** บันทึกโน้ตลงการ์ดหรือจากแชท (Agent จำโน้ตไปใช้ตอนวิเคราะห์/ร่างคำตอบอัตโนมัติ) พร้อมแสดงผล Markdown ที่ปลอดภัย และปุ่มปรับร่างคำตอบ 1 คลิก (`Shorter`, `Polite`, `Quick Ack`) วางลงกล่องพิมพ์ได้ทันที (ไม่ auto-send)
-- **Subscription Brand & Model Picker:** เลือก Brand (`Claude`, `Codex`, `Antigravity`, `Auto`) และ Model Preset (`Haiku`, `Sonnet`, `Opus`, `gpt-5.4-mini`, `Gemini 4 Hydrogen / Carbon / Neon` ฯลฯ) จาก Dropdown ใน Settings ได้เลย
-- **Daily Digest (Morning / EOD Briefing):** แท็บ **Digest** ใน Side Panel แสดง KPI สรุป, รายการสำคัญ, ตารางประชุมวันนี้ พร้อมปุ่ม **✦ AI Summary** และตั้งเวลาแจ้งเตือน Morning (`09:00`) / EOD (`17:30`) ได้
-- **Chrome Side Panel — Proactive Triage Inbox:**
-  - เปิดจากปุ่ม **✦ Proactive Triage Inbox** ใน Popup หรือปุ่มใน Floating Pill หรือคีย์ลัด `Option + Shift + I`
-  - Draft-first safety: ปุ่ม **Insert Draft** จะวางข้อความในช่องพิมพ์เท่านั้น (**ไม่ auto-send**)
+  - Tracks overdue `P0`/`P1` items past your follow-up threshold (default `2h`) in the **Follow-ups** tab with a single polite reminder.
+  - **Read-but-Unreplied Teams Tracker:** Catches today's opened-but-unreplied Teams DMs, substantive group questions, VIP/`@mention` messages, and unsent drafts while filtering out closing acks (`ok`, `thanks`, emojis).
+  - **Auto-Clear on Reply:** Automatically marks a Teams card **Done** as soon as you reply directly in Teams Web.
+- **Meeting-Aware Quiet Mode:** Passively reads your Outlook Calendar tab to pause non-VIP popups during active meetings and deliver a **Post-Meeting Catch-up** afterward.
+- **Pluggable LLM (configured in Side Panel → ⚙ Settings):**
+  - **Local Relay — AI CLI Subscription:** Reuse existing local AI CLIs (`claude`, `codex`, `agy`, or `auto`) with a built-in Brand & Model picker.
+  - **Direct Providers:** Rules Only (Offline), Google Gemini API, OpenAI API, Anthropic Claude API, OpenRouter, Ollama (Local), or any OpenAI-compatible endpoint.
+  - API keys stay exclusively in `chrome.storage.local` (never synced to the cloud).
+- **Side Panel Interactive Chat (`✦ Chat`) & Daily Digest:**
+  - Per-item threads, Focus Card with **Open** (scroll + auto-search fallback) and **Read Full**, Quote-Reply, Agent Memory Notes, 1-click Draft Refine (`Shorter`, `Polite`, `Quick Ack`), and **Draft-First Insert** (never auto-sends).
+  - Morning / End-of-Day **Daily Digest** with clickable KPIs, calendar schedule, and on-demand AI Executive Summary.
 
-### คีย์ลัดในหน้าเว็บ
+### Keyboard Shortcuts
 
-| คีย์ลัด | การทำงาน |
+| Shortcut (macOS / Win-Linux) | Action |
 | :--- | :--- |
-| `Option + Shift + I` | เปิด **Proactive Triage Inbox (Side Panel)** |
-| `Option + Shift + M` | สลับโหมด **Lite / Full UI** |
-| `Option + Shift + S` | ซ่อน/แสดง **Sidebar (Chat List / Folder Pane)** |
-| `Option + Shift + T` | ซ่อน/แสดง **Top Bar** |
-| `Option + Shift + R` | ซ่อน/แสดง **Outlook Ribbon** |
-| `Option + Shift + B` | เปิด/ปิด **Privacy Blur** |
-| `Option + Shift + K` | โฟกัสช่องค้นหา (**Search**) |
+| `Option/Alt + Shift + I` | Open **Proactive Triage Inbox (Side Panel)** |
+| `Option/Alt + Shift + M` | Toggle **Lite / Full UI Mode** |
+| `Option/Alt + Shift + S` | Toggle **Sidebar (Chat List / Outlook Folders)** |
+| `Option/Alt + Shift + T` | Toggle **Top Bar** |
+| `Option/Alt + Shift + R` | Toggle **Outlook Command Ribbon** |
+| `Option/Alt + Shift + B` | Toggle **Privacy Blur** |
+| `Option/Alt + Shift + K` | Focus **Search** |
 
 ---
 
 ## Part 2: Local Relay & Browser Bridge (Zero-Playwright MCP + AI CLI LLM)
 
-### โหมด Local Relay (แนะนำ — 1-Click Setup สำหรับ Non-Tech User)
+### Local Relay Mode (Recommended — 1-Click Setup)
 
-**วิธีง่ายที่สุด (ไม่ต้องจำคำสั่ง Terminal):**
-- **macOS:** ดับเบิลคลิกไฟล์ `installers/Install M365 Lite Relay.command`
-- **Windows:** ดับเบิลคลิกไฟล์ `installers/Install-M365-Lite-Relay.bat`
+- **macOS:** Double-click `installers/Install M365 Lite Relay.command`
+- **Windows:** Double-click `installers/Install-M365-Lite-Relay.bat`
 
-ตัวติดตั้งจะลงทะเบียน Chrome Native Helper + ตั้ง Auto-Start ตอนเปิดเครื่อง + สตาร์ท Relay ให้ทันที จากนั้นสามารถกด **▶ Start / ■ Stop / ↻ Restart / Auto-start / Logs** ได้จากใน Side Panel → ⚙ Settings โดยตรง
+This installs the Chrome Native Messaging Helper, configures auto-start, and starts the local relay so you can **Start / Stop / Restart / View Logs** directly inside Side Panel → ⚙ Settings.
 
-**หรือสั่งผ่าน CLI เอง:**
+**Or install via CLI (requires Node.js 20+ & pnpm):**
 ```bash
 cd bridge
 pnpm install
-node ./bin/m365-lite.mjs service install   # ลง Native Helper + เปิด Auto-Start + สตาร์ท Relay
-node ./bin/m365-lite.mjs service status    # เช็กสถานะ
-node ./bin/m365-lite.mjs service restart   # รีสตาร์ท
-node ./bin/m365-lite.mjs service stop      # หยุดการทำงาน
-node ./bin/m365-lite.mjs relay             # หรือรันแบบ foreground ใน terminal
+node ./bin/m365-lite.mjs service install   # Register native helper + enable auto-start + start relay
+node ./bin/m365-lite.mjs service status    # Check relay status
+node ./bin/m365-lite.mjs service restart   # Restart relay
+node ./bin/m365-lite.mjs service stop      # Stop relay
+node ./bin/m365-lite.mjs relay             # Or run in foreground
 ```
 
-Local Relay ทำหน้าที่ 2 อย่างพร้อมกัน (ผูกเฉพาะ `127.0.0.1` เพื่อความปลอดภัย):
-1. **OpenAI-Compatible CLI LLM (`POST http://127.0.0.1:3865/v1/chat/completions`):** เรียก CLI ที่ติดตั้งไว้บนเครื่อง (`claude`, `codex`, `agy` หรือ `auto`) ให้ Chrome Extension ใช้สรุปข้อความ / ร่างคำตอบ / AI Executive Summary โดยใช้ subscription เดิม
-2. **WebSocket Extension Relay (`ws://127.0.0.1:3865/ws`):** เมื่อเปิด `Connect Extension WebSocket to Local Relay` ใน Settings ของ Side Panel ตัว MCP Server และ CLI จะส่งคำสั่งตรงไปที่แท็บ Teams/Outlook ที่เปิดอยู่ใน Chrome ของคุณทันที (ลด RAM และไม่ติด SingletonLock) — และจะ **fallback ไป Playwright อัตโนมัติ** หาก Relay หรือแท็บไม่ได้เปิดอยู่
+The Local Relay binds strictly to **`127.0.0.1:3865`** and serves two roles:
+1. **OpenAI-Compatible CLI LLM (`POST http://127.0.0.1:3865/v1/chat/completions`):** Lets the Chrome Extension invoke your local AI CLI subscriptions for triage summaries, drafts, and digests.
+2. **WebSocket Extension Relay (`ws://127.0.0.1:3865/ws`):** Routes MCP and CLI commands directly to your already-open Chrome Teams/Outlook tabs (Zero-Playwright, low RAM, no profile lock conflicts) — with automatic **Playwright fallback** when tabs or relay are closed.
 
-### โหมด Playwright Standalone (สำรอง / ไม่ต้องเปิด Chrome ทิ้งไว้)
+### Playwright Standalone Fallback (Optional)
 
 ```bash
 cd bridge
 pnpm install
-node ./bin/m365-lite.mjs login
+node ./bin/m365-lite.mjs login   # Sign in once (supports corporate MFA)
+node ./bin/m365-lite.mjs status  # Verify session
 ```
 
-- Chrome จะเปิดขึ้นมา 2 แท็บ (**Teams** และ **Outlook**) → Sign in (รวม MFA ขององค์กร) แล้วปิดหน้าต่างเพื่อบันทึก session
-- เช็กสถานะ session:
-  ```bash
-  node ./bin/m365-lite.mjs status
-  ```
-
-### ตัวอย่างการใช้งานผ่าน CLI
+### CLI Examples
 
 ```bash
-# เริ่ม Local Relay (CLI LLM + Extension WebSocket Bridge)
-node ./bin/m365-lite.mjs relay
-
 # Teams Chat (1:1 & Group)
 node ./bin/m365-lite.mjs teams chats --limit 15
-node ./bin/m365-lite.mjs teams read --chat "ชื่อห้องแชท" --limit 20
-node ./bin/m365-lite.mjs teams send --chat "ชื่อห้องแชท" --message "ทดสอบ draft"        # Draft-first (ยังไม่ส่ง)
-node ./bin/m365-lite.mjs teams send --chat "ชื่อห้องแชท" --message "ส่งจริง" --send      # ส่งจริง
+node ./bin/m365-lite.mjs teams read --chat "Design Sync" --limit 20
+node ./bin/m365-lite.mjs teams send --chat "Design Sync" --message "Draft reply"          # Draft-first
+node ./bin/m365-lite.mjs teams send --chat "Design Sync" --message "Send now" --send      # Actually send
 
-# Outlook Mail (อ่าน / จัดกลุ่ม / จัดการ / โฟลเดอร์ / ตอบกลับ)
+# Outlook Mail (read, group, organize, folders, reply/forward)
 node ./bin/m365-lite.mjs mail list --unread --limit 15
 node ./bin/m365-lite.mjs mail search --query "invoice"
 node ./bin/m365-lite.mjs mail read --index 0
 node ./bin/m365-lite.mjs mail folders
 node ./bin/m365-lite.mjs mail create-folder --name "Invoices"
-node ./bin/m365-lite.mjs mail group --by category --limit 30                   # จัดกลุ่มตาม domain / sender / category / thread / date
+node ./bin/m365-lite.mjs mail group --by category --limit 30
 node ./bin/m365-lite.mjs mail manage --action archive --sender "newsletter@" --dry-run
 node ./bin/m365-lite.mjs mail manage --action move --folder "Invoices" --subject "Invoice"
-node ./bin/m365-lite.mjs mail reply --index 0 --body "รับทราบครับ"             # Draft-first (เพิ่ม --send เพื่อส่งจริง)
-node ./bin/m365-lite.mjs mail compose --to "someone@example.com" --subject "Hello" --body "Draft body"        # บันทึก Draft
-node ./bin/m365-lite.mjs mail compose --to "someone@example.com" --subject "Hello" --body "Send body" --send  # ส่งจริง
+node ./bin/m365-lite.mjs mail reply --index 0 --body "Got it, reviewing now."             # Draft-first
+node ./bin/m365-lite.mjs mail compose --to "user@example.com" --subject "Hi" --body "Draft" # Draft-first
 
 # Outlook Calendar
 node ./bin/m365-lite.mjs calendar list --view week
@@ -178,12 +167,12 @@ node ./bin/m365-lite.mjs calendar create \
   --start "2026-12-05T10:00:00+07:00" \
   --end "2026-12-05T10:30:00+07:00" \
   --attendees "teammate@example.com"
-# เพิ่ม --save เพื่อกดบันทึก/ส่งคำเชิญจริง
+# Pass --save to actually save and send invites
 ```
 
-### ตั้งค่าเป็น MCP Server สำหรับ AI Agent
+### MCP Server Setup (Claude Desktop, Cursor, Antigravity, Codex, etc.)
 
-เพิ่ม config นี้ลงใน MCP client ของคุณ (เปลี่ยน `/path/to/m365-lite` เป็น path จริงบนเครื่อง):
+Add to your MCP client configuration (replace `/path/to/m365-lite` with your local clone path):
 
 ```json
 {
@@ -196,25 +185,44 @@ node ./bin/m365-lite.mjs calendar create \
 }
 ```
 
-> **Tip สำหรับ macOS GUI apps (เช่น Antigravity / Claude Desktop):** หากพบ error หา `node` ไม่เจอ ให้ระบุ absolute path ของ `node` (เช็กด้วย `which node`) แทน `"node"` ในช่อง `"command"`
+> **macOS GUI app tip:** If your MCP client cannot find `node` in `PATH`, use the full path from `which node` in `"command"`.
 
-### MCP Tools ที่พร้อมใช้งาน
+### Available MCP Tools (16)
 
-| Tool | คำอธิบาย |
+| Tool | Description |
 | :--- | :--- |
-| `m365_status` | เช็กสถานะ login ของ Teams และ Outlook (รองรับทั้ง Extension Relay และ Playwright) |
-| `teams_list_chats` | ดึงรายชื่อแชท 1:1 และ Group Chat (กรองด้วย `query` ได้) |
-| `teams_read_chat` | อ่านข้อความล่าสุดในห้องแชท |
-| `teams_send_message` | ร่างข้อความในแชท (`confirmSend=false` เป็นค่าเริ่มต้น / `true` เพื่อส่ง) |
-| `mail_list_emails` | ดูรายการอีเมล (`inbox`, `drafts`, `sent`, `archive`, `deleted`, `junk` หรือชื่อ custom folder + `unreadOnly`) |
-| `mail_search_emails` | ค้นหาอีเมล |
-| `mail_read_email` | เปิดอ่านเนื้อหาอีเมลทั้ง thread |
-| `mail_draft_or_send` | สร้าง Draft อีเมลใหม่ใน Outlook (`confirmSend=false` เป็นค่าเริ่มต้น / `true` เพื่อส่ง) |
-| `mail_reply_or_forward` | ตอบกลับ / ตอบทุกคน / ส่งต่ออีเมล (`reply`, `reply_all`, `forward`) แบบ Draft-first (`confirmSend=false`) |
-| `mail_list_folders` | แสดงรายชื่อโฟลเดอร์อีเมลทั้งหมดใน Outlook (ทั้ง system และ custom folders) |
-| `mail_create_folder` | สร้างโฟลเดอร์ใหม่ใน Outlook สำหรับจัดหมวดหมู่อีเมล |
-| `mail_group_emails` | กรองและจัดกลุ่มอีเมลตาม `domain`, `sender`, `category` (alerts / newsletters / approvals / invoices / meetings / direct), `thread`, หรือ `date` |
-| `mail_manage_emails` | จัดการอีเมลแบบเดี่ยวหรือชุด (`mark_read`, `mark_unread`, `archive`, `delete`, `flag`, `unflag`, `pin`, `unpin`, `move`, `categorize`) รองรับ `dryRun: true` |
-| `calendar_list_events` | ดึงรายการนัดหมายในปฏิทิน (`day`, `workweek`, `week`, `month`) |
-| `calendar_create_event` | เตรียมนัดหมาย (`confirmSave=false` เป็นค่าเริ่มต้น / `true` เพื่อบันทึก/ส่ง invite) |
-| `m365_debug_dom` | ตรวจจับ DOM landmarks สำหรับแก้ selector ถ้า Microsoft อัปเดตหน้าเว็บ |
+| `m365_status` | Check Teams & Outlook connection/login status (Extension Relay & Playwright) |
+| `teams_list_chats` | List 1:1 and Group chats (supports `query` filter) |
+| `teams_read_chat` | Read recent messages from a Teams chat |
+| `teams_send_message` | Draft or send a Teams message (`confirmSend=false` by default) |
+| `mail_list_emails` | List emails from `inbox`, `drafts`, `sent`, `archive`, `deleted`, `junk`, or any custom folder |
+| `mail_search_emails` | Search Outlook Mail |
+| `mail_read_email` | Open and read a full email thread |
+| `mail_draft_or_send` | Create a new Outlook email draft (`confirmSend=false` by default) |
+| `mail_reply_or_forward` | Reply, Reply All, or Forward an email (`confirmSend=false` by default) |
+| `mail_list_folders` | List all system and custom Outlook mail folders |
+| `mail_create_folder` | Create a new Outlook mail folder |
+| `mail_group_emails` | Filter & group emails by `domain`, `sender`, `category` (`alerts`, `newsletters`, `approvals`, `invoices`, `meetings`, `direct`), `thread`, or `date` |
+| `mail_manage_emails` | Single or batch actions (`mark_read`, `mark_unread`, `archive`, `delete`, `flag`, `unflag`, `pin`, `unpin`, `move`, `categorize`) with `dryRun: true` preview |
+| `calendar_list_events` | List calendar events (`day`, `workweek`, `week`, `month`) |
+| `calendar_create_event` | Prepare or save a calendar invite (`confirmSave=false` by default) |
+| `m365_debug_dom` | Inspect detected DOM landmarks for troubleshooting selectors |
+
+---
+
+## Privacy & Security Model
+
+- **100% Local-First:** No backend server, no telemetry, no analytics. Triage state stays in IndexedDB; API keys stay in `chrome.storage.local` only.
+- **Loopback-Only Relay:** The Local Relay HTTP & WebSocket server listens exclusively on `127.0.0.1`.
+- **Draft-First by Design:** Outbound actions (`teams_send_message`, `mail_draft_or_send`, `mail_reply_or_forward`, `calendar_create_event`) default to draft-only and require explicit confirmation; bulk email actions support `dryRun: true` and cap batch sizes.
+- See [SECURITY.md](SECURITY.md) for security details and vulnerability reporting.
+
+## Contributing
+
+Contributions, bug reports, and DOM selector fixes are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and run `node scripts/check.mjs` before opening a PR.
+
+## Disclaimer & License
+
+- **Unofficial Project:** M365 Lite is an independent open-source project and is **not affiliated with, endorsed by, or sponsored by Microsoft Corporation**. Microsoft Teams, Outlook, and Microsoft 365 are trademarks of Microsoft Corporation.
+- Please review your organization's IT and Acceptable Use policies before using browser automation or third-party LLMs with workplace accounts.
+- Released under the **[MIT License](LICENSE)**.

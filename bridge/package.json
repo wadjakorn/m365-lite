@@ -2,6 +2,30 @@
   "name": "m365-lite-bridge",
   "version": "2.6.0",
   "description": "Local Browser Bridge CLI, MCP Server & Extension Relay (CLI Subscription LLM + Zero-Playwright MCP) for Microsoft Teams and Outlook",
+  "license": "MIT",
+  "author": "wadjakorn",
+  "homepage": "https://github.com/wadjakorn/m365-lite#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wadjakorn/m365-lite.git",
+    "directory": "bridge"
+  },
+  "bugs": {
+    "url": "https://github.com/wadjakorn/m365-lite/issues"
+  },
+  "keywords": [
+    "microsoft-teams",
+    "outlook",
+    "m365",
+    "mcp",
+    "model-context-protocol",
+    "chrome-extension",
+    "playwright",
+    "ai-agent"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "type": "module",
   "bin": {
     "m365-lite": "./bin/m365-lite.mjs"
@@ -11,7 +35,8 @@
     "mcp": "node ./src/mcp.mjs",
     "relay": "node ./bin/m365-lite.mjs relay",
     "login": "node ./bin/m365-lite.mjs login",
-    "status": "node ./bin/m365-lite.mjs status"
+    "status": "node ./bin/m365-lite.mjs status",
+    "test": "node ../scripts/check.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1",
