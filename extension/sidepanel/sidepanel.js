@@ -1181,7 +1181,8 @@
         });
         row.querySelector('[data-act="open"]').addEventListener('click', async () => {
           const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
-          if (!res.ok) showToast(res.error || 'Could not open item');
+          if (!res?.ok) showToast(res?.error || 'Could not open item');
+          else if (res.via === 'search') showToast(res.note || 'Opened via search');
         });
         topList.appendChild(row);
       }
@@ -1410,7 +1411,8 @@
       const openHandler = async () => {
         openMoreMenuId = null;
         const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
-        if (!res.ok) showToast(res.error || 'Could not open item');
+        if (!res?.ok) showToast(res?.error || 'Could not open item');
+        else if (res.via === 'search') showToast(res.note || 'Opened via search');
       };
       card.querySelectorAll('[data-act="open"], [data-act="open-menu"]').forEach((btn) => {
         btn.addEventListener('click', openHandler);
@@ -1946,6 +1948,7 @@
     if (!thread.itemId) return;
     const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: thread.itemId });
     if (!res?.ok) showToast(res?.error || 'Could not open item');
+    else if (res.via === 'search') showToast(res.note || 'Opened via search');
   });
 
   document.getElementById('btn-chat-read-full').addEventListener('click', async () => {

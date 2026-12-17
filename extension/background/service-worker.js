@@ -738,7 +738,14 @@ async function focusAndSendToSourceTab(item, payload) {
   const { teamsTabs, outlookTabs } = await findM365Tabs();
   const tabs = item.source === 'teams' ? teamsTabs : outlookTabs;
 
-  let targetTab = tabs.find((t) => t.id === item.tabId) || tabs[0];
+  const isOutlookMailTab = (t) => (t.url || '').includes('/mail') && !(t.url || '').includes('/calendar');
+  let targetTab =
+    item.source === 'outlook'
+      ? tabs.find((t) => t.id === item.tabId && isOutlookMailTab(t)) ||
+        tabs.find(isOutlookMailTab) ||
+        tabs.find((t) => t.id === item.tabId) ||
+        tabs[0]
+      : tabs.find((t) => t.id === item.tabId) || tabs[0];
   if (!targetTab) {
     const url =
       item.source === 'teams'
@@ -1167,9 +1174,11 @@ async function fetchFullContextForItem(itemId) {
       .join('\n')
       .slice(0, 6000);
   } else {
+    const isMailTab = (t) => (t.url || '').includes('/mail') && !(t.url || '').includes('/calendar');
     const tab =
+      outlookTabs.find((t) => t.id === item.tabId && isMailTab(t)) ||
+      outlookTabs.find(isMailTab) ||
       outlookTabs.find((t) => t.id === item.tabId) ||
-      outlookTabs.find((t) => (t.url || '').includes('/mail')) ||
       outlookTabs[0];
     if (!tab) throw new Error('Open Outlook Mail tab first to read full email.');
     const data = await sendTabRpc(tab, 'mail_read_email', {

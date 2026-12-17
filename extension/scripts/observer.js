@@ -584,52 +584,340 @@
     debounceTimer = setTimeout(() => runPassiveScan(false), 2400);
   }
 
-  function openItemInPage(item) {
+  function setNativeInputValue(input, value) {
+    const proto =
+      input instanceof HTMLTextAreaElement
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+    if (setter) setter.call(input, value);
+    else input.value = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function withTopBarVisible(fn) {
+    const root = document.documentElement;
+    const wasHidden = root.classList.contains('m365-hide-topbar');
+    if (wasHidden) {
+      root.classList.remove('m365-hide-topbar');
+      await sleep(80);
+    }
+    try {
+      return await fn();
+    } finally {
+      if (wasHidden) {
+        root.classList.add('m365-hide-topbar');
+      }
+    }
+  }
+
+  function findScrollableContainer(rootEl) {
+    if (!rootEl) return null;
+    const candidates = [
+      rootEl,
+      ...Array.from(rootEl.querySelectorAll('[data-is-scrollable="true"], .customScrollBar, [role="listbox"], [role="tree"]')),
+    ];
+    let cur = rootEl.parentElement;
+    for (let i = 0; i < 6 && cur; i++) {
+      candidates.push(cur);
+      cur = cur.parentElement;
+    }
+    for (const el of candidates) {
+      if (!el || el === document.body || el === document.documentElement) continue;
+      if (el.scrollHeight > el.clientHeight + 24 && el.clientHeight > 80) {
+        const style = getComputedStyle(el);
+        if (/(auto|scroll|overlay)/.test(style.overflowY || style.overflow || '')) {
+          return el;
+        }
+      }
+    }
+    return null;
+  }
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .replace(/^((re|fw|fwd|ตอบกลับ|ส่งต่อ)\s*:\s*)+/i, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase();
+  }
+
+  function getOutlookMailRows() {
+    return Array.from(
+      document.querySelectorAll(
+        '#MailList [role="option"][data-focusable-row="true"], [data-app-section="MessageList"] [data-convid]'
+      )
+    );
+  }
+
+  function matchOutlookRow(rows, item, { allowFuzzy = false } = {}) {
+    if (!rows || rows.length === 0) return null;
+    const convId = String(item?.convId || '').trim();
+    if (convId) {
+      const byConv = rows.find((r) => r.getAttribute('data-convid') === convId);
+      if (byConv) return byConv;
+    }
+
+    const rawTitle = String(item?.title || '').trim().toLowerCase();
+    const normTitle = normalizeSearchText(item?.title);
+    const shortTitle = normTitle.slice(0, 48);
+    const normSender = String(item?.sender || '').trim().toLowerCase();
+    const normPreview = String(item?.preview || '').replace(/\s+/g, ' ').trim().toLowerCase().slice(0, 36);
+
+    const haystacks = rows.map((r) => ({
+      row: r,
+      text: `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.replace(/\s+/g, ' ').toLowerCase(),
+    }));
+
+    if (rawTitle.length >= 3) {
+      const exact = haystacks.find((h) => h.text.includes(rawTitle));
+      if (exact) return exact.row;
+    }
+    if (shortTitle.length >= 4) {
+      const byNorm = haystacks.find((h) => h.text.includes(shortTitle));
+      if (byNorm) return byNorm.row;
+    }
+    if (normSender.length >= 2 && normPreview.length >= 10) {
+      const bySenderPreview = haystacks.find((h) => h.text.includes(normSender) && h.text.includes(normPreview));
+      if (bySenderPreview) return bySenderPreview.row;
+    }
+
+    if (allowFuzzy) {
+      const tokens = [...new Set(`${normTitle} ${normSender}`.split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 3))];
+      if (tokens.length > 0) {
+        let best = null;
+        let bestScore = 0;
+        for (const h of haystacks) {
+          let hits = 0;
+          for (const t of tokens) {
+            if (h.text.includes(t)) hits++;
+          }
+          const ratio = hits / tokens.length;
+          if (hits >= Math.min(2, tokens.length) && ratio >= 0.5 && hits > bestScore) {
+            bestScore = hits;
+            best = h.row;
+          }
+        }
+        if (best) return best;
+      }
+    }
+    return null;
+  }
+
+  async function ensureOutlookMailView() {
+    if (!location.pathname.includes('/calendar') && getOutlookMailRows().length > 0) {
+      return true;
+    }
+    const mailNav =
+      document.querySelector('#LeftRail [aria-label="Mail" i]') ||
+      document.querySelector('#LeftRail [aria-label="จดหมาย"]') ||
+      document.querySelector('[data-app-section="LeftRail"] [aria-label="Mail" i]') ||
+      document.querySelector('a[href*="/mail"]') ||
+      document.querySelector('button[aria-label="Mail" i]');
+    if (mailNav) {
+      mailNav.click();
+      for (let i = 0; i < 10; i++) {
+        await sleep(250);
+        if (getOutlookMailRows().length > 0) return true;
+      }
+    }
+    return getOutlookMailRows().length > 0;
+  }
+
+  async function runOutlookSearchQuery(query) {
+    const q = String(query || '').trim();
+    if (!q) return false;
+    return withTopBarVisible(async () => {
+      const searchBox =
+        document.querySelector('#topSearchInput') ||
+        document.querySelector('#O365_NavHeader input[type="search"]') ||
+        document.querySelector('#O365_NavHeader input[aria-label*="Search" i]') ||
+        document.querySelector('input[aria-label*="Search" i]') ||
+        document.querySelector('input[aria-label*="ค้นหา"]');
+      if (!searchBox) return false;
+
+      searchBox.focus();
+      searchBox.click();
+      await sleep(80);
+      setNativeInputValue(searchBox, q);
+      await sleep(120);
+
+      for (const type of ['keydown', 'keypress', 'keyup']) {
+        searchBox.dispatchEvent(
+          new KeyboardEvent(type, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true })
+        );
+      }
+
+      const submitBtn =
+        document.querySelector('#O365_NavHeader button[aria-label="Search" i]') ||
+        document.querySelector('#O365_NavHeader button[aria-label="ค้นหา"]') ||
+        document.querySelector('button[aria-label="Search" i][type="button"]');
+      if (submitBtn) {
+        await sleep(120);
+        submitBtn.click();
+      }
+      return true;
+    });
+  }
+
+  function matchTeamsRailNode(nodes, item) {
+    const needle = String(item?.title || item?.roomId || '').trim().toLowerCase();
+    if (!needle) return null;
+    return (
+      nodes.find((el) => (el.innerText || '').split(/\n+/)[0].trim().toLowerCase() === needle) ||
+      nodes.find((el) => (el.innerText || '').toLowerCase().includes(needle)) ||
+      null
+    );
+  }
+
+  async function openItemInPage(item) {
     if (APP_TYPE === 'teams') {
-      const needle = String(item.title || item.roomId || '').toLowerCase();
       const container =
         document.querySelector('[data-testid="simple-collab-rail"]') ||
         document.querySelector('[data-tid="simple-collab-dnd-rail"]') ||
         document.querySelector('[data-tid="app-layout-area--mid-nav"]') ||
         document;
 
-      const nodes = Array.from(
-        container.querySelectorAll('[role="treeitem"], [data-tid="chat-list-item"]')
-      );
-      const match =
-        nodes.find((el) => (el.innerText || '').split(/\n+/)[0].trim().toLowerCase() === needle) ||
-        nodes.find((el) => (el.innerText || '').toLowerCase().includes(needle));
+      const getNodes = () =>
+        Array.from(container.querySelectorAll('[role="treeitem"], [data-tid="chat-list-item"]'));
 
+      // Stage 1: currently visible rail
+      let match = matchTeamsRailNode(getNodes(), item);
       if (match) {
         match.scrollIntoView({ block: 'center' });
         match.click();
-        return { ok: true, matchedTitle: (match.innerText || '').split(/\n+/)[0].trim() };
+        return { ok: true, via: 'visible', matchedTitle: (match.innerText || '').split(/\n+/)[0].trim() };
       }
-      return { ok: false, error: `Chat "${item.title}" not found in visible rail` };
+
+      // Stage 2: scroll virtualized rail
+      const scroller = findScrollableContainer(container);
+      if (scroller) {
+        const origTop = scroller.scrollTop;
+        const step = Math.max(220, Math.floor(scroller.clientHeight * 0.85));
+        for (let i = 0; i < 6; i++) {
+          const nextTop = Math.min(scroller.scrollTop + step, scroller.scrollHeight);
+          if (nextTop === scroller.scrollTop) break;
+          scroller.scrollTop = nextTop;
+          await sleep(250);
+          match = matchTeamsRailNode(getNodes(), item);
+          if (match) {
+            match.scrollIntoView({ block: 'center' });
+            match.click();
+            return { ok: true, via: 'scroll', matchedTitle: (match.innerText || '').split(/\n+/)[0].trim() };
+          }
+        }
+        scroller.scrollTop = origTop;
+      }
+
+      // Stage 3: Teams search box autosuggest fallback
+      const query = String(item?.title || '').trim();
+      if (query.length >= 2) {
+        const searchOpened = await withTopBarVisible(async () => {
+          const searchBox =
+            document.querySelector('input[data-tid="AUTOSUGGEST_INPUT"]') ||
+            document.querySelector('[data-tid="app-layout-area--title-bar"] input') ||
+            document.querySelector('input[type="search"], input[aria-label*="Search" i], input[aria-label*="ค้นหา"]');
+          if (!searchBox) return null;
+
+          searchBox.focus();
+          searchBox.click();
+          await sleep(80);
+          setNativeInputValue(searchBox, query);
+
+          const lowerQ = query.toLowerCase();
+          for (let i = 0; i < 8; i++) {
+            await sleep(300);
+            const opts = Array.from(
+              document.querySelectorAll(
+                '[data-tid*="autosuggest"] [role="option"], [role="listbox"] [role="option"], [data-tid*="search-result"]'
+              )
+            );
+            const hit =
+              opts.find((o) => (o.innerText || '').toLowerCase().includes(lowerQ)) ||
+              opts.find((o) => lowerQ.split(/\s+/).filter((w) => w.length >= 2).every((w) => (o.innerText || '').toLowerCase().includes(w)));
+            if (hit) {
+              hit.click();
+              await sleep(250);
+              return { ok: true, via: 'search', matchedTitle: (hit.innerText || '').split(/\n+/)[0].trim() || query };
+            }
+          }
+          return null;
+        });
+        if (searchOpened) return searchOpened;
+      }
+
+      return { ok: false, error: `Chat "${item.title}" not found in Teams rail or search` };
     }
 
-    // Outlook Mail
-    const rows = Array.from(
-      document.querySelectorAll(
-        '#MailList [role="option"][data-focusable-row="true"], [data-app-section="MessageList"] [data-convid]'
-      )
-    );
-    const match =
-      (item.convId && rows.find((r) => r.getAttribute('data-convid') === item.convId)) ||
-      rows.find((r) =>
-        (r.innerText || '').toLowerCase().includes(String(item.title || '').toLowerCase())
-      );
+    // Outlook Mail — Stage 0: ensure Mail view is active (not Calendar)
+    await ensureOutlookMailView();
 
+    // Stage 1: match in currently visible #MailList
+    let match = matchOutlookRow(getOutlookMailRows(), item);
     if (match) {
       match.scrollIntoView({ block: 'center' });
       match.click();
-      return { ok: true, convId: match.getAttribute('data-convid') || '' };
+      return { ok: true, via: 'visible', convId: match.getAttribute('data-convid') || '' };
     }
-    return { ok: false, error: `Email "${item.title}" not found in current list` };
+
+    // Stage 2: scroll virtualized #MailList down to catch recent emails pushed below fold
+    const listRoot =
+      document.querySelector('#MailList') ||
+      document.querySelector('[data-app-section="MessageList"]');
+    const scroller = findScrollableContainer(listRoot);
+    if (scroller) {
+      const origTop = scroller.scrollTop;
+      const step = Math.max(260, Math.floor(scroller.clientHeight * 0.85));
+      for (let i = 0; i < 5; i++) {
+        const nextTop = Math.min(scroller.scrollTop + step, scroller.scrollHeight);
+        if (nextTop === scroller.scrollTop) break;
+        scroller.scrollTop = nextTop;
+        await sleep(260);
+        match = matchOutlookRow(getOutlookMailRows(), item);
+        if (match) {
+          match.scrollIntoView({ block: 'center' });
+          match.click();
+          return { ok: true, via: 'scroll', convId: match.getAttribute('data-convid') || '' };
+        }
+      }
+      scroller.scrollTop = origTop;
+    }
+
+    // Stage 3: Auto-Search fallback in Outlook Search Box
+    const searchQuery =
+      normalizeSearchText(item?.title).slice(0, 72) ||
+      String(item?.sender || '').trim().slice(0, 50);
+
+    if (searchQuery) {
+      const searched = await runOutlookSearchQuery(searchQuery);
+      if (searched) {
+        for (let i = 0; i < 11; i++) {
+          await sleep(300);
+          const rows = getOutlookMailRows();
+          match = matchOutlookRow(rows, item, { allowFuzzy: i >= 4 });
+          if (match) {
+            match.scrollIntoView({ block: 'center' });
+            match.click();
+            return {
+              ok: true,
+              via: 'search',
+              convId: match.getAttribute('data-convid') || '',
+              note: 'Opened via Outlook search',
+            };
+          }
+        }
+      }
+    }
+
+    return {
+      ok: false,
+      error: `Email "${item.title}" not found in Outlook (may have been deleted or moved)`,
+    };
   }
 
   async function insertDraftInPage(item, text) {
-    const opened = openItemInPage(item);
+    const opened = await openItemInPage(item);
 
     if (APP_TYPE === 'teams') {
       if (!opened.ok) return opened;
@@ -737,7 +1025,7 @@
         const chatName = String(params.chatName || '').trim();
         const limit = Number(params.limit || 20);
         if (!chatName) throw new Error('chatName is required');
-        const opened = openItemInPage({ title: chatName });
+        const opened = await openItemInPage({ title: chatName });
         if (!opened.ok) throw new Error(opened.error);
         await sleep(1100);
         const messages = scrapeActiveTeamsMessages(limit);
@@ -1347,21 +1635,9 @@
       const limit = Number(params.limit || 15);
       if (!query) throw new Error('query is required');
 
-      const searchBox =
-        document.querySelector('#topSearchInput') ||
-        document.querySelector('#O365_NavHeader input[type="search"]') ||
-        document.querySelector('input[aria-label*="Search" i]') ||
-        document.querySelector('input[aria-label*="ค้นหา"]');
-
-      if (searchBox) {
-        searchBox.focus();
-        searchBox.value = query;
-        searchBox.dispatchEvent(new Event('input', { bubbles: true }));
-        searchBox.dispatchEvent(
-          new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true })
-        );
-        await sleep(2200);
-      }
+      await ensureOutlookMailView();
+      const ran = await runOutlookSearchQuery(query);
+      if (ran) await sleep(2200);
 
       const emails = scanOutlookMailList(limit).map((e) => ({
         convId: e.convId,
@@ -1376,37 +1652,40 @@
 
     if (method === 'mail_read_email') {
       const { convId, query, index = 0 } = params;
-      const rows = Array.from(
-        document.querySelectorAll(
-          '#MailList [role="option"][data-focusable-row="true"], [data-app-section="MessageList"] [data-convid]'
-        )
-      );
-      if (rows.length === 0) {
-        throw new Error('Outlook mail list is not visible in this tab');
-      }
+      await ensureOutlookMailView();
 
-      let match = null;
-      if (convId) {
-        match = rows.find((r) => r.getAttribute('data-convid') === convId);
-      }
-      if (!match && query) {
-        const q = String(query).toLowerCase();
-        match = rows.find(
-          (r) =>
-            (r.innerText || '').toLowerCase().includes(q) ||
-            (r.getAttribute('aria-label') || '').toLowerCase().includes(q)
-        );
-      }
-      if (!match) {
-        if (params.strict) {
-          throw new Error("Matching email is not visible in the Outlook list right now — open or scroll to it in Outlook first.");
+      let openedConvId = convId || '';
+      let summaryLabel = '';
+
+      if (convId || query) {
+        const opened = await openItemInPage({
+          convId: convId || '',
+          title: query || '',
+        });
+        if (!opened.ok) {
+          if (params.strict) {
+            throw new Error(opened.error || 'Matching email not found in Outlook');
+          }
+          const rows = getOutlookMailRows();
+          const fallbackRow = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
+          if (!fallbackRow) throw new Error(opened.error || 'Matching email not found');
+          fallbackRow.scrollIntoView({ block: 'center' });
+          fallbackRow.click();
+          openedConvId = fallbackRow.getAttribute('data-convid') || '';
+          summaryLabel = (fallbackRow.getAttribute('aria-label') || '').slice(0, 260);
+        } else {
+          openedConvId = opened.convId || openedConvId;
         }
-        match = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
+      } else {
+        const rows = getOutlookMailRows();
+        const match = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
+        if (!match) throw new Error('Outlook mail list is not visible in this tab');
+        match.scrollIntoView({ block: 'center' });
+        match.click();
+        openedConvId = match.getAttribute('data-convid') || '';
+        summaryLabel = (match.getAttribute('aria-label') || '').slice(0, 260);
       }
-      if (!match) throw new Error('Matching email not found');
 
-      match.scrollIntoView({ block: 'center' });
-      match.click();
       await sleep(1300);
 
       const pane =
@@ -1427,8 +1706,8 @@
           : (pane.innerText || '').trim();
 
       return {
-        convId: match.getAttribute('data-convid') || '',
-        summary: (match.getAttribute('aria-label') || '').slice(0, 260),
+        convId: openedConvId,
+        summary: summaryLabel,
         subject,
         body: body.slice(0, 12_000),
       };
@@ -1464,8 +1743,10 @@
     }
 
     if (msg.type === 'M365_OPEN_ITEM') {
-      sendResponse(openItemInPage(msg.item));
-      return false;
+      openItemInPage(msg.item)
+        .then((res) => sendResponse(res))
+        .catch((err) => sendResponse({ ok: false, error: err instanceof Error ? err.message : String(err) }));
+      return true;
     }
 
     if (msg.type === 'M365_INSERT_DRAFT_IN_PAGE') {
