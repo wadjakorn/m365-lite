@@ -398,8 +398,9 @@ export async function askAgent({
     "You are M365 Lite Proactive Agent inside the user's Chrome Side Panel.",
     'You help triage Microsoft Teams chats, Outlook emails, follow-ups, personal notes, and calendar meetings.',
     'IMPORTANT: You NEVER auto-send messages; if the user asks to draft/reply, put the ready-to-paste reply in "suggestedDraft".',
-    'Return ONLY valid JSON with exact keys: {"reply":"string","suggestedDraft":"string"}',
+    'Return ONLY valid JSON with exact keys: {"reply":"string","suggestedDraft":"string","targetItemIndex":number|null}',
     'Use clean Markdown in "reply" (**bold**, short bullet lists) so it is easy to scan. Leave "suggestedDraft" as empty string "" if no message draft is needed.',
+    'If your reply or suggestedDraft refers to one specific email/chat from Active Inbox Items, set "targetItemIndex" to its 1-based # number; otherwise null.',
     'Always honor any user personal notes and any quoted message the user is replying to.',
     langInstruction,
     config.llm.customInstructions ? `User preferences: ${config.llm.customInstructions}` : '',
@@ -407,13 +408,13 @@ export async function askAgent({
     .filter(Boolean)
     .join('\n');
 
-  const itemSummary = [...p0, ...p1, ...active.filter((i) => i.priority === 'P2')]
-    .slice(0, 15)
-    .map((i) => {
+  const indexedItems = [...p0, ...p1, ...active.filter((i) => i.priority === 'P2')].slice(0, 15);
+  const itemSummary = indexedItems
+    .map((i, idx) => {
       const noteHint = Array.isArray(i.notes) && i.notes.length > 0
         ? ` [Note: ${String(i.notes[i.notes.length - 1].text || '').slice(0, 80)}]`
         : '';
-      return `- [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] (${i.source}) ${i.title}${i.sender && i.sender !== i.title ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 140)}${noteHint}`;
+      return `[#${idx + 1}] [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] (${i.source}) ${i.title}${i.sender && i.sender !== i.title ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 140)}${noteHint}`;
     })
     .join('\n');
 
@@ -478,11 +479,20 @@ export async function askAgent({
   const rawText = await callProvider(config.llm, systemPrompt, userPrompt, { maxTokens: 850 });
   try {
     const parsed = extractJsonObject(rawText);
+    const idxNum = Number(parsed.targetItemIndex);
+    const inferredItem =
+      !pinnedItem && Number.isInteger(idxNum) && idxNum >= 1 && idxNum <= indexedItems.length
+        ? indexedItems[idxNum - 1]
+        : null;
+    const resolvedItem = pinnedItem || inferredItem || null;
     return {
       ok: true,
       reply: String(parsed.reply || parsed.summary || rawText).trim().slice(0, 3200),
       suggestedDraft: String(parsed.suggestedDraft || '').trim().slice(0, 1200),
-      targetItemId: pinnedItem?.id || null,
+      targetItemId: resolvedItem?.id || null,
+      targetItemSource: resolvedItem?.source || null,
+      targetItemTitle: resolvedItem?.title || null,
+      targetItemSender: resolvedItem?.sender || null,
       provider: config.llm.provider,
       model: config.llm.model || LLM_PRESETS[config.llm.provider]?.defaultModel || '',
     };
@@ -492,6 +502,9 @@ export async function askAgent({
       reply: String(rawText || '').trim().slice(0, 3200),
       suggestedDraft: '',
       targetItemId: pinnedItem?.id || null,
+      targetItemSource: pinnedItem?.source || null,
+      targetItemTitle: pinnedItem?.title || null,
+      targetItemSender: pinnedItem?.sender || null,
       provider: config.llm.provider,
       model: config.llm.model || LLM_PRESETS[config.llm.provider]?.defaultModel || '',
     };

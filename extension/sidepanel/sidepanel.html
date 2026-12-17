@@ -31,32 +31,40 @@
 
     <!-- INBOX, DIGEST & CHAT VIEW -->
     <main id="view-inbox" class="view">
-      <nav class="tabs" id="filter-tabs">
-        <button class="tab active" data-filter="active" type="button">
-          Inbox <span id="cnt-active" class="cnt">0</span>
+      <!-- Primary 3-Tab Mode Switcher (never overflows) -->
+      <nav class="primary-nav" id="primary-nav">
+        <button class="pnav-btn active" data-mode="inbox" type="button">
+          📥 Inbox <span id="cnt-active" class="cnt">0</span>
         </button>
-        <button class="tab" data-filter="P0" type="button">
-          Urgent <span id="cnt-p0" class="cnt p0">0</span>
-        </button>
-        <button class="tab" data-filter="P1" type="button">
-          Action <span id="cnt-p1" class="cnt">0</span>
-        </button>
-        <button class="tab" data-filter="followups" type="button">
-          Follow-ups <span id="cnt-followups" class="cnt warn">0</span>
-        </button>
-        <button class="tab" data-filter="chat" type="button">
+        <button class="pnav-btn" data-mode="chat" type="button">
           ✦ Chat
         </button>
-        <button class="tab" data-filter="digest" type="button">
-          Digest
-        </button>
-        <button class="tab" data-filter="snoozed" type="button">
-          Snoozed <span id="cnt-snoozed" class="cnt">0</span>
-        </button>
-        <button class="tab" data-filter="done" type="button">
-          Done <span id="cnt-done" class="cnt">0</span>
+        <button class="pnav-btn" data-mode="digest" type="button">
+          📊 Digest
         </button>
       </nav>
+
+      <!-- Secondary Inbox Sub-Filters (wraps cleanly, only shown in Inbox mode) -->
+      <div class="subfilter-bar" id="filter-tabs">
+        <button class="sfilter active" data-filter="active" type="button">
+          All <span id="cnt-all" class="cnt">0</span>
+        </button>
+        <button class="sfilter" data-filter="P0" type="button">
+          Urgent <span id="cnt-p0" class="cnt p0">0</span>
+        </button>
+        <button class="sfilter" data-filter="P1" type="button">
+          Action <span id="cnt-p1" class="cnt">0</span>
+        </button>
+        <button class="sfilter" data-filter="followups" type="button">
+          ⏰ Due <span id="cnt-followups" class="cnt warn">0</span>
+        </button>
+        <button class="sfilter" data-filter="snoozed" type="button">
+          Snoozed <span id="cnt-snoozed" class="cnt">0</span>
+        </button>
+        <button class="sfilter" data-filter="done" type="button">
+          Done <span id="cnt-done" class="cnt">0</span>
+        </button>
+      </div>
 
       <div id="done-toolbar" class="subbar hidden">
         <span class="muted">Completed items</span>
@@ -65,31 +73,31 @@
 
       <!-- INTERACTIVE CHAT PANEL -->
       <section id="chat-panel" class="chat-panel hidden">
+        <!-- Single Unified Conversation / Context Picker -->
         <div class="chat-thread-bar">
-          <select id="chat-thread-select" class="chat-thread-select" title="Switch chat thread"></select>
-          <button id="btn-chat-new-thread" class="btn ghost small" type="button" title="Create new topic thread">+ New</button>
-          <button id="btn-chat-clear" class="btn ghost small" type="button" title="Clear messages in this thread">Clear</button>
-          <button id="btn-chat-delete-thread" class="btn ghost small danger hidden" type="button" title="Delete this thread">✕</button>
+          <select id="chat-context-select" class="chat-thread-select" title="Switch conversation or pick an email/Teams chat to discuss"></select>
+          <button id="btn-chat-new-thread" class="btn ghost small" type="button" title="Start a new topic thread">+ New</button>
+          <button id="btn-chat-clear" class="btn ghost small" type="button" title="Clear messages in this conversation">Clear</button>
+          <button id="btn-chat-delete-thread" class="btn ghost small danger hidden" type="button" title="Delete this conversation">✕</button>
         </div>
 
+        <!-- Compact Focus Card (expands with item details when an email/chat is selected; stays slim 1-line Notes bar in General mode) -->
         <div id="chat-focus-card" class="chat-focus-card">
-          <div class="chat-focus-top">
-            <select id="chat-focus-select" class="chat-focus-select" title="Select which email/chat Agent focuses on"></select>
-            <div id="chat-focus-actions" class="chat-focus-actions hidden">
-              <button id="btn-chat-open-item" class="btn ghost small" type="button" title="Open this item in Teams or Outlook">Open</button>
-              <button id="btn-chat-read-full" class="btn ghost small" type="button" title="Fetch full email body or recent Teams messages from open tab">📄 Read Full</button>
-            </div>
-          </div>
-
           <div id="chat-focus-detail" class="chat-focus-detail hidden">
-            <div id="chat-focus-badges" class="badges"></div>
+            <div class="chat-focus-head">
+              <div id="chat-focus-badges" class="badges"></div>
+              <div class="chat-focus-actions">
+                <button id="btn-chat-open-item" class="btn ghost small" type="button" title="Open in Teams or Outlook tab">Open</button>
+                <button id="btn-chat-read-full" class="btn ghost small" type="button" title="Read full email body or recent Teams messages from open tab">📄 Read Full</button>
+              </div>
+            </div>
             <div id="chat-focus-title" class="chat-focus-title"></div>
             <div id="chat-focus-preview" class="chat-focus-preview"></div>
           </div>
 
           <div class="chat-notes-strip">
             <div class="chat-notes-head">
-              <span id="chat-notes-title" class="chat-notes-title">📌 Notes (0)</span>
+              <span id="chat-notes-title" class="chat-notes-title">📌 General Notes (0)</span>
               <button id="btn-chat-toggle-note" class="link-btn" type="button">+ Add Note</button>
             </div>
             <div id="chat-notes-list" class="notes-list hidden"></div>
@@ -102,12 +110,7 @@
 
         <div id="chat-messages" class="chat-messages"></div>
 
-        <div class="chat-quick-chips" id="chat-quick-chips">
-          <button class="qchip" data-prompt="สรุปเรื่องด่วนและงานที่ต้องทำวันนี้ให้หน่อย" type="button">สรุปเรื่องด่วน</button>
-          <button class="qchip" data-prompt="มีรายการไหนที่ยังไม่ได้ตอบและควรรีบติดตามบ้าง" type="button">ที่ยังไม่ตอบ</button>
-          <button class="qchip" data-prompt="สรุปตารางประชุมวันนี้และสิ่งที่ต้องเตรียม" type="button">สรุปประชุมวันนี้</button>
-          <button class="qchip" data-prompt="ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย" type="button">ร่างคำตอบ</button>
-        </div>
+        <div class="chat-quick-chips" id="chat-quick-chips"></div>
 
         <div id="chat-reply-bar" class="chat-reply-bar hidden">
           <div class="chat-reply-snippet">

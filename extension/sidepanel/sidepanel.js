@@ -26,7 +26,8 @@
     ],
   };
 
-  let currentFilter = 'active';
+  let currentMode = 'inbox'; // inbox | chat | digest
+  let currentFilter = 'active'; // active | P0 | P1 | followups | snoozed | done
   let state = { items: [], status: null, config: null, digest: null };
   let chatThreads = [];
   let activeThreadId = 'general';
@@ -211,11 +212,21 @@
       .filter(Boolean);
   }
 
-  function switchTab(filter) {
-    currentFilter = filter;
+  function switchTab(target) {
+    if (target === 'chat' || target === 'digest') {
+      currentMode = target;
+    } else if (target === 'inbox') {
+      currentMode = 'inbox';
+    } else {
+      currentMode = 'inbox';
+      currentFilter = target;
+    }
     document
-      .querySelectorAll('#filter-tabs .tab')
-      .forEach((t) => t.classList.toggle('active', t.dataset.filter === filter));
+      .querySelectorAll('#primary-nav .pnav-btn')
+      .forEach((b) => b.classList.toggle('active', b.dataset.mode === currentMode));
+    document
+      .querySelectorAll('#filter-tabs .sfilter')
+      .forEach((t) => t.classList.toggle('active', t.dataset.filter === currentFilter));
     renderInbox();
   }
 
@@ -440,6 +451,7 @@
     const items = state.items || [];
     const active = items.filter((i) => i.status === 'active' && i.priority !== 'noise');
     document.getElementById('cnt-active').textContent = String(active.length);
+    document.getElementById('cnt-all').textContent = String(active.length);
     document.getElementById('cnt-p0').textContent = String(
       active.filter((i) => i.priority === 'P0').length
     );
@@ -457,68 +469,140 @@
     );
   }
 
+  function resolveMessageContext(msg, focusedItem, allItems) {
+    const id = msg.role === 'user'
+      ? (msg.pinnedItemId || null)
+      : (msg.targetItemId || msg.pinnedItemId || null);
+    let item = id ? allItems.find((i) => i.id === id) || null : null;
+
+    const rawTitle = msg.role === 'user'
+      ? (msg.pinnedTitle || item?.title || null)
+      : (msg.targetTitle || msg.pinnedTitle || item?.title || null);
+
+    // Match legacy migrated messages by title if itemId was not stored in v2.2
+    if (!item && rawTitle) {
+      item = allItems.find((i) => i.title === rawTitle) || null;
+    }
+
+    const source = msg.role === 'user'
+      ? (msg.pinnedSource || item?.source || null)
+      : (msg.targetSource || msg.pinnedSource || item?.source || null);
+    const title = rawTitle || item?.title || null;
+    const itemId = id || item?.id || null;
+
+    // Fallback to thread focused item if message is inside a per-item thread
+    if (!title && focusedItem) {
+      return {
+        itemId: focusedItem.id,
+        source: focusedItem.source,
+        title: focusedItem.title,
+      };
+    }
+
+    if (!title) return null;
+    return { itemId, source, title };
+  }
+
   function renderChatPanel() {
     const thread = getActiveThread();
     activeThreadId = thread.id;
     const allItems = state.items || [];
-    const focusedItem = thread.itemId ? allItems.find((i) => i.id === thread.itemId) || null : null;
+    // General Inbox thread is always overview mode (never pinned to a single email)
+    const focusedItem =
+      thread.id !== 'general' && thread.itemId
+        ? allItems.find((i) => i.id === thread.itemId) || null
+        : null;
 
-    // 1) Thread Switcher
-    const threadSel = document.getElementById('chat-thread-select');
-    threadSel.innerHTML = '';
-    const sortedThreads = [...(chatThreads.length ? chatThreads : [thread])].sort((a, b) => {
-      if (a.id === 'general') return -1;
-      if (b.id === 'general') return 1;
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
-    });
-    for (const t of sortedThreads) {
-      const opt = document.createElement('option');
-      opt.value = t.id;
-      const count = Array.isArray(t.messages) ? t.messages.length : 0;
-      const icon = t.id === 'general' ? '🌐' : t.kind === 'item' ? '📌' : '💬';
-      const title = (t.title || 'Untitled').slice(0, 38);
-      opt.textContent = `${icon} ${title}${count > 0 ? ` (${count})` : ''}`;
-      threadSel.appendChild(opt);
+    // 1) Single Unified Conversation / Context Picker
+    const ctxSel = document.getElementById('chat-context-select');
+    ctxSel.innerHTML = '';
+
+    const generalThread = chatThreads.find((t) => t.id === 'general');
+    const genCount = Array.isArray(generalThread?.messages) ? generalThread.messages.length : 0;
+
+    const grpOverview = document.createElement('optgroup');
+    grpOverview.label = 'Overview';
+    const optGen = document.createElement('option');
+    optGen.value = 'thread:general';
+    optGen.textContent = `🌐 All Inbox + Calendar${genCount > 0 ? ` (${genCount})` : ''}`;
+    grpOverview.appendChild(optGen);
+    ctxSel.appendChild(grpOverview);
+
+    // Per-item conversations (active + snoozed + any item that already has a chat thread)
+    const itemThreadsMap = new Map();
+    for (const t of chatThreads) {
+      if (t.kind === 'item' && t.itemId) {
+        itemThreadsMap.set(t.itemId, t);
+      }
     }
-    threadSel.value = thread.id;
+
+    const selectableItems = allItems
+      .filter((i) => (i.status !== 'done' && i.priority !== 'noise') || itemThreadsMap.has(i.id))
+      .sort((a, b) => {
+        const aMsgs = itemThreadsMap.get(a.id)?.messages?.length || 0;
+        const bMsgs = itemThreadsMap.get(b.id)?.messages?.length || 0;
+        if (aMsgs > 0 && bMsgs === 0) return -1;
+        if (bMsgs > 0 && aMsgs === 0) return 1;
+        return (b.updatedAt || 0) - (a.updatedAt || 0);
+      });
+
+    if (focusedItem && !selectableItems.some((i) => i.id === focusedItem.id)) {
+      selectableItems.unshift(focusedItem);
+    }
+
+    if (selectableItems.length > 0) {
+      const grpItems = document.createElement('optgroup');
+      grpItems.label = 'Emails & Teams Chats';
+      for (const it of selectableItems.slice(0, 40)) {
+        const opt = document.createElement('option');
+        opt.value = `item:${it.id}`;
+        const icon = it.source === 'teams' ? '💬' : '📧';
+        const cnt = itemThreadsMap.get(it.id)?.messages?.length || 0;
+        const suffix = cnt > 0 ? ` (${cnt})` : '';
+        opt.textContent = `${icon} [${it.priority}] ${(it.title || '').slice(0, 42)}${suffix}`;
+        grpItems.appendChild(opt);
+      }
+      ctxSel.appendChild(grpItems);
+    }
+
+    const customTopics = chatThreads
+      .filter((t) => t.kind === 'topic')
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (customTopics.length > 0) {
+      const grpTopics = document.createElement('optgroup');
+      grpTopics.label = 'Custom Topics';
+      for (const t of customTopics) {
+        const opt = document.createElement('option');
+        opt.value = `thread:${t.id}`;
+        const cnt = Array.isArray(t.messages) ? t.messages.length : 0;
+        opt.textContent = `📝 ${(t.title || 'New Thread').slice(0, 38)}${cnt > 0 ? ` (${cnt})` : ''}`;
+        grpTopics.appendChild(opt);
+      }
+      ctxSel.appendChild(grpTopics);
+    }
+
+    // Select active option
+    if (thread.id === 'general') {
+      ctxSel.value = 'thread:general';
+    } else if (focusedItem) {
+      ctxSel.value = `item:${focusedItem.id}`;
+    } else {
+      ctxSel.value = `thread:${thread.id}`;
+    }
 
     const delThreadBtn = document.getElementById('btn-chat-delete-thread');
     delThreadBtn.classList.toggle('hidden', thread.id === 'general');
 
-    // 2) Focus Selector & Prominent Focus Card
-    const focusSel = document.getElementById('chat-focus-select');
-    focusSel.innerHTML = '';
-    const genOpt = document.createElement('option');
-    genOpt.value = '';
-    genOpt.textContent = '🌐 All Inbox + Calendar (General)';
-    focusSel.appendChild(genOpt);
-
-    const selectableItems = allItems
-      .filter((i) => i.status !== 'done' && i.priority !== 'noise')
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    if (focusedItem && !selectableItems.some((i) => i.id === focusedItem.id)) {
-      selectableItems.unshift(focusedItem);
-    }
-    for (const it of selectableItems.slice(0, 40)) {
-      const opt = document.createElement('option');
-      opt.value = it.id;
-      const src = it.source === 'teams' ? 'Teams' : 'Outlook';
-      opt.textContent = `[${it.priority} · ${src}] ${(it.title || '').slice(0, 44)}`;
-      focusSel.appendChild(opt);
-    }
-    focusSel.value = focusedItem ? focusedItem.id : '';
-
+    // 2) Focus Card (expands when an email/chat is selected; slim Notes strip in General mode)
     const focusCard = document.getElementById('chat-focus-card');
-    const focusActions = document.getElementById('chat-focus-actions');
     const focusDetail = document.getElementById('chat-focus-detail');
     focusCard.classList.toggle('focused', Boolean(focusedItem));
-    focusActions.classList.toggle('hidden', !focusedItem);
     focusDetail.classList.toggle('hidden', !focusedItem);
 
     if (focusedItem) {
       const pClass = focusedItem.priority === 'P0' ? 'p0' : focusedItem.priority === 'P1' ? 'p1' : 'p2';
       const fullBadge = focusedItem.fullContext
-        ? `<span class="badge ctx" title="Full content cached (${focusedItem.fullContext.length} chars)">📄 Full Context</span>`
+        ? `<span class="badge ctx" title="Full content cached (${focusedItem.fullContext.length} chars)">📄 Full</span>`
         : '';
       document.getElementById('chat-focus-badges').innerHTML = `
         <span class="badge ${pClass}">${escapeHtml(focusedItem.priority)}</span>
@@ -535,7 +619,7 @@
       readFullBtn.textContent = readingFullContext
         ? 'Reading...'
         : focusedItem.fullContext
-        ? '↻ Refresh Full'
+        ? '↻ Full'
         : '📄 Read Full';
     }
 
@@ -596,7 +680,7 @@
 
     renderReplyBar();
 
-    // 5) Messages
+    // 5) Messages with per-message Context Tag Pill
     const box = document.getElementById('chat-messages');
     box.innerHTML = '';
     const messages = Array.isArray(thread.messages) ? thread.messages : [];
@@ -608,17 +692,51 @@
       if (!hasLlm) {
         welcome.textContent = 'ตั้งค่า LLM Provider หรือ Local Relay CLI ใน ⚙ Settings ก่อน เพื่อเริ่มคุยกับ Agent ในช่องแชทนี้ครับ';
       } else if (focusedItem) {
-        welcome.textContent = `กำลังโฟกัสที่ "${focusedItem.title}" (${focusedItem.source === 'teams' ? 'Teams' : 'Outlook'}) — ถามสรุป ให้ร่างคำตอบ หรือกด 📄 Read Full เพื่อดึงเนื้อหาเต็มจากแท็บมาวิเคราะห์ได้เลยครับ`;
+        welcome.textContent = `กำลังคุยเรื่อง "${focusedItem.title}" (${focusedItem.source === 'teams' ? 'Teams' : 'Outlook'}) — ถามสรุป ร่างคำตอบ หรือกด 📄 Read Full เพื่อดึงเนื้อหาเต็มมาวิเคราะห์ได้เลยครับ`;
       } else {
-        welcome.textContent = 'สวัสดีครับ! ถามสรุปแชท/เมล/ประชุมวันนี้ หรือเลือกเมล/แชทจากช่อง Focus ด้านบนเพื่อเจาะจงคุยได้เลยครับ';
+        welcome.textContent = 'สวัสดีครับ! ถามสรุปแชท/เมล/ประชุมวันนี้ หรือเลือกเมล/แชทจากเมนูด้านบนเพื่อเปิดห้องคุยเฉพาะเรื่องได้เลยครับ';
       }
       box.appendChild(welcome);
       return;
     }
 
-    for (const msg of messages) {
+    for (let i = 0; i < messages.length; i++) {
+      const msg = messages[i];
+      const prevMsg = i > 0 ? messages[i - 1] : null;
       const bubble = document.createElement('div');
       bubble.className = `chat-bubble ${msg.role === 'user' ? 'user' : 'assistant'}`;
+
+      // Per-message Context Tag: clearly shows which Outlook email / Teams chat this message refers to
+      let msgCtx = resolveMessageContext(msg, focusedItem, allItems);
+      if (!msgCtx && msg.role === 'assistant' && prevMsg?.role === 'user') {
+        msgCtx = resolveMessageContext(prevMsg, focusedItem, allItems);
+      }
+      if (msgCtx && msgCtx.title) {
+        const ctxBar = document.createElement('div');
+        const srcCls = msgCtx.source === 'teams' ? 'teams' : msgCtx.source === 'outlook' ? 'outlook' : '';
+        const srcLabel = msgCtx.source === 'teams' ? '💬 Teams' : msgCtx.source === 'outlook' ? '📧 Outlook' : '📌';
+        ctxBar.className = `chat-msg-ctx ${srcCls}`;
+        ctxBar.innerHTML = `
+          <button class="chat-msg-ctx-btn" type="button" title="${escapeHtml(msgCtx.title)}">${srcLabel} · ${escapeHtml(msgCtx.title)}</button>
+          ${msgCtx.itemId ? '<button class="chat-msg-ctx-open" type="button" title="Open in Teams / Outlook">↗</button>' : ''}
+        `;
+        if (msgCtx.itemId) {
+          ctxBar.querySelector('.chat-msg-ctx-btn').addEventListener('click', async () => {
+            const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId: msgCtx.itemId });
+            if (res && res.ok && res.thread) {
+              chatThreads = res.threads || chatThreads;
+              activeThreadId = res.thread.id;
+              replyToMsg = null;
+              renderChatPanel();
+            }
+          });
+          ctxBar.querySelector('.chat-msg-ctx-open').addEventListener('click', async () => {
+            const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: msgCtx.itemId });
+            if (!res?.ok) showToast(res?.error || 'Could not open item');
+          });
+        }
+        bubble.appendChild(ctxBar);
+      }
 
       if (msg.quoteText) {
         const qb = document.createElement('div');
@@ -696,14 +814,15 @@
         acts.querySelector('[data-bact="note"]').addEventListener('click', async () => {
           const snippet = String(msg.text || '').trim().slice(0, 400);
           if (!snippet) return;
+          const noteItemId = focusedItem?.id || msgCtx?.itemId || null;
           const res = await sendBg({
             type: 'M365_ADD_NOTE',
-            itemId: focusedItem ? focusedItem.id : null,
+            itemId: noteItemId,
             text: snippet,
             source: msg.role === 'assistant' ? 'chat' : 'user',
           });
           if (res && res.ok) {
-            showToast(focusedItem ? 'Saved to item notes' : 'Saved to general notes');
+            showToast(noteItemId ? 'Saved to item notes' : 'Saved to general notes');
             await refresh();
           } else {
             showToast(res?.error || 'Could not save note');
@@ -736,6 +855,10 @@
     chatBusy = true;
 
     const thread = getActiveThread();
+    const effectiveItemId = thread.id === 'general' ? null : (thread.itemId || null);
+    const focusedItem = effectiveItemId
+      ? (state.items || []).find((i) => i.id === effectiveItemId) || null
+      : null;
     const quotePayload = replyToMsg ? { ...replyToMsg } : null;
     replyToMsg = null;
 
@@ -748,6 +871,9 @@
       id: 'tmp',
       role: 'user',
       text: prompt,
+      pinnedItemId: focusedItem?.id || null,
+      pinnedSource: focusedItem?.source || null,
+      pinnedTitle: focusedItem?.title || null,
       quoteText: quotePayload ? quotePayload.text.slice(0, 180) : null,
       at: Date.now(),
     };
@@ -758,7 +884,7 @@
       type: 'M365_CHAT_ASK',
       threadId: thread.id,
       prompt,
-      pinnedItemId: thread.itemId || null,
+      pinnedItemId: effectiveItemId,
       replyTo: quotePayload,
     });
 
@@ -893,12 +1019,14 @@
     renderHeader();
     renderCounts();
 
-    const isDigest = currentFilter === 'digest';
-    const isChat = currentFilter === 'chat';
+    const isInbox = currentMode === 'inbox';
+    const isDigest = currentMode === 'digest';
+    const isChat = currentMode === 'chat';
+    document.getElementById('filter-tabs').classList.toggle('hidden', !isInbox);
     digestPanelEl.classList.toggle('hidden', !isDigest);
     chatPanelEl.classList.toggle('hidden', !isChat);
-    itemListEl.classList.toggle('hidden', isDigest || isChat);
-    doneToolbarEl.classList.toggle('hidden', currentFilter !== 'done');
+    itemListEl.classList.toggle('hidden', !isInbox);
+    doneToolbarEl.classList.toggle('hidden', !isInbox || currentFilter !== 'done');
 
     if (isChat) {
       emptyStateEl.classList.add('hidden');
@@ -1308,8 +1436,14 @@
 
   // ---- Event Bindings ----
 
+  document.getElementById('primary-nav').addEventListener('click', (e) => {
+    const btn = e.target.closest('.pnav-btn');
+    if (!btn) return;
+    switchTab(btn.dataset.mode);
+  });
+
   document.getElementById('filter-tabs').addEventListener('click', (e) => {
-    const btn = e.target.closest('.tab');
+    const btn = e.target.closest('.sfilter');
     if (!btn) return;
     switchTab(btn.dataset.filter);
   });
@@ -1340,11 +1474,29 @@
     chrome.tabs.create({ url: 'https://outlook.cloud.microsoft/mail/' });
   });
 
-  // Chat bindings (Threads, Focus Card, Read Full, Notes, Quote-Reply)
-  document.getElementById('chat-thread-select').addEventListener('change', (e) => {
-    activeThreadId = e.target.value || 'general';
+  // Chat bindings (Single Unified Picker, Read Full, Notes, Quote-Reply)
+  document.getElementById('chat-context-select').addEventListener('change', async (e) => {
+    const val = String(e.target.value || 'thread:general');
     replyToMsg = null;
-    renderChatPanel();
+    if (val === 'thread:general') {
+      activeThreadId = 'general';
+      renderChatPanel();
+      return;
+    }
+    if (val.startsWith('item:')) {
+      const itemId = val.slice(5);
+      const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId });
+      if (res && res.ok && res.thread) {
+        chatThreads = res.threads || chatThreads;
+        activeThreadId = res.thread.id;
+        renderChatPanel();
+      }
+      return;
+    }
+    if (val.startsWith('thread:')) {
+      activeThreadId = val.slice(7) || 'general';
+      renderChatPanel();
+    }
   });
 
   document.getElementById('btn-chat-new-thread').addEventListener('click', async () => {
@@ -1355,7 +1507,7 @@
       replyToMsg = null;
       renderChatPanel();
       document.getElementById('chat-input').focus();
-      showToast('New chat thread created');
+      showToast('New topic thread created');
     }
   });
 
@@ -1366,7 +1518,7 @@
     }
     replyToMsg = null;
     renderChatPanel();
-    showToast('Thread cleared');
+    showToast('Conversation cleared');
   });
 
   document.getElementById('btn-chat-delete-thread').addEventListener('click', async () => {
@@ -1377,36 +1529,7 @@
       activeThreadId = 'general';
       replyToMsg = null;
       renderChatPanel();
-      showToast('Thread deleted');
-    }
-  });
-
-  document.getElementById('chat-focus-select').addEventListener('change', async (e) => {
-    const nextItemId = e.target.value || null;
-    if (activeThreadId.startsWith('item:')) {
-      if (nextItemId) {
-        const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId: nextItemId });
-        if (res && res.ok && res.thread) {
-          chatThreads = res.threads || chatThreads;
-          activeThreadId = res.thread.id;
-          replyToMsg = null;
-          renderChatPanel();
-        }
-      } else {
-        activeThreadId = 'general';
-        replyToMsg = null;
-        renderChatPanel();
-      }
-      return;
-    }
-    const res = await sendBg({
-      type: 'M365_CHAT_SET_THREAD_FOCUS',
-      threadId: activeThreadId,
-      itemId: nextItemId,
-    });
-    if (res && res.ok && Array.isArray(res.threads)) {
-      chatThreads = res.threads;
-      renderChatPanel();
+      showToast('Conversation deleted');
     }
   });
 
@@ -1451,9 +1574,10 @@
     const text = inp.value.trim();
     if (!text) return;
     const thread = getActiveThread();
+    const noteItemId = thread.id === 'general' ? null : (thread.itemId || null);
     const res = await sendBg({
       type: 'M365_ADD_NOTE',
-      itemId: thread.itemId || null,
+      itemId: noteItemId,
       text,
       source: 'user',
     });
