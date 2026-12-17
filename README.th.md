@@ -116,6 +116,9 @@ m365-lite/
 **วิธีง่ายที่สุด (ไม่ต้องจำคำสั่ง Terminal):**
 - **macOS:** ดับเบิลคลิกไฟล์ `installers/Install M365 Lite Relay.command`
 - **Windows:** ดับเบิลคลิกไฟล์ `installers/Install-M365-Lite-Relay.bat`
+- **Linux:** รัน `./installers/install.sh`
+
+Relay รันเป็น background service ไม่มีหน้าต่าง terminal ค้าง: macOS ใช้ LaunchAgent (crash แล้วรันใหม่เอง), Linux ใช้ `systemd --user` (ถ้าไม่มี systemd ใช้ XDG autostart), Windows ใช้ process ซ่อนผ่าน `Startup\M365LiteRelay.vbs` หน้าต่างตัวติดตั้งปิดได้เลยเมื่อขึ้น *Done* อัปเดต repo แล้วให้รันตัวติดตั้งซ้ำ ถอนการติดตั้ง: `./installers/install.sh --uninstall` หรือ `installers/Uninstall-M365-Lite-Relay.bat`
 
 ตัวติดตั้งจะลงทะเบียน Chrome Native Helper + ตั้ง Auto-Start ตอนเปิดเครื่อง + สตาร์ท Relay ให้ทันที จากนั้นสามารถกด **▶ Start / ■ Stop / ↻ Restart / Auto-start / Logs** ได้จากใน Side Panel → ⚙ Settings โดยตรง
 
@@ -166,9 +169,9 @@ node ./bin/m365-lite.mjs mail search --query "invoice"
 node ./bin/m365-lite.mjs mail read --index 0
 node ./bin/m365-lite.mjs mail folders
 node ./bin/m365-lite.mjs mail create-folder --name "Invoices"
-node ./bin/m365-lite.mjs mail group --by category --limit 30                   # จัดกลุ่มตาม domain / sender / category / thread / date
-node ./bin/m365-lite.mjs mail manage --action archive --sender "newsletter@" --dry-run
-node ./bin/m365-lite.mjs mail manage --action move --folder "Invoices" --subject "Invoice"
+node ./bin/m365-lite.mjs mail group --by category --limit 30                   # จัดกลุ่มตาม sender / domain / subject / category / read_status
+node ./bin/m365-lite.mjs mail manage --action archive --query "newsletter@" --dry-run
+node ./bin/m365-lite.mjs mail manage --action move --folder "Invoices" --query "Invoice"
 node ./bin/m365-lite.mjs mail reply --index 0 --body "รับทราบครับ"             # Draft-first (เพิ่ม --send เพื่อส่งจริง)
 node ./bin/m365-lite.mjs mail compose --to "someone@example.com" --subject "Hello" --body "Draft body"        # บันทึก Draft
 node ./bin/m365-lite.mjs mail compose --to "someone@example.com" --subject "Hello" --body "Send body" --send  # ส่งจริง
@@ -227,6 +230,7 @@ node ./bin/m365-lite.mjs calendar create \
 
 - **Local-First 100%:** ไม่มีการส่งข้อมูลไปยังเซิร์ฟเวอร์กลางของโปรเจกต์ — state ทั้งหมดอยู่ใน IndexedDB / `chrome.storage.local` บนเครื่องของคุณ
 - **Loopback Only (`127.0.0.1`):** Local Relay และ WebSocket Bridge ผูกเฉพาะ `127.0.0.1` เท่านั้น ไม่เปิดรับการเชื่อมต่อจากเครือข่ายภายนอก
+- **Relay ต้องใช้ Token:** ทุก endpoint ยกเว้น `/health` ต้องแนบ bearer token จาก `~/.config/m365-lite/relay-token` (สร้างอัตโนมัติ สิทธิ์ `0600`) Extension ดึง token ผ่าน Native Helper ถ้าไม่ได้ติดตั้ง helper ให้วาง token ใน Settings → Relay token
 - **Draft-First Safety:** คำสั่งส่งข้อความ/ตอบเมล/สร้างนัดหมายทั้งหมดตั้งค่าเริ่มต้นเป็นโหมดร่าง (`confirmSend=false` / `confirmSave=false`) และคำสั่งจัดการเมลรองรับ `dryRun: true`
 - อ่านรายละเอียดเพิ่มเติมและวิธีแจ้งช่องโหว่ได้ที่ [SECURITY.md](SECURITY.md)
 

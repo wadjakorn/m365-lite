@@ -2,18 +2,51 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { WebSocketServer } from 'ws';
 import { detectInstalledClis, runCliCompletion } from './cli-llm.mjs';
+import { ensureRelayToken, tokensEqual } from './relay-auth.mjs';
 
 export const DEFAULT_RELAY_HOST = '127.0.0.1';
 export const DEFAULT_RELAY_PORT = Number(process.env.M365_LITE_RELAY_PORT || 3865);
 
-function isAllowedOrigin(origin) {
-  if (!origin) return true; // CLI / curl / Node client
-  return (
-    origin.startsWith('chrome-extension://') ||
-    origin.startsWith('moz-extension://') ||
-    origin.startsWith('http://127.0.0.1') ||
-    origin.startsWith('http://localhost')
-  );
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
+// Pin the extension origin with M365_LITE_EXTENSION_ID (comma-separated) when set.
+function allowedExtensionIds() {
+  return String(process.env.M365_LITE_EXTENSION_ID || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function isAllowedOrigin(origin) {
+  if (!origin) return true; // CLI / curl / Node client (still needs the bearer token)
+  let u;
+  try {
+    u = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (u.protocol === 'chrome-extension:' || u.protocol === 'moz-extension:') {
+    const pinned = allowedExtensionIds();
+    return pinned.length === 0 || pinned.includes(u.hostname);
+  }
+  return u.protocol === 'http:' && LOOPBACK_HOSTNAMES.has(u.hostname);
+}
+
+// DNS-rebinding guard: the Host header must name the loopback interface.
+export function isAllowedHost(hostHeader) {
+  if (!hostHeader) return false;
+  let u;
+  try {
+    u = new URL(`http://${hostHeader}`);
+  } catch {
+    return false;
+  }
+  return LOOPBACK_HOSTNAMES.has(u.hostname);
+}
+
+function bearerFrom(req) {
+  const h = String(req.headers.authorization || '');
+  return h.startsWith('Bearer ') ? h.slice(7).trim() : '';
 }
 
 function setCorsHeaders(req, res) {
@@ -61,6 +94,7 @@ export async function startRelayServer({
   host = DEFAULT_RELAY_HOST,
   port = DEFAULT_RELAY_PORT,
   silent = false,
+  token = ensureRelayToken(),
 } = {}) {
   let activeExtSocket = null;
   let closeRelay = () => Promise.resolve();
@@ -88,8 +122,8 @@ export async function startRelayServer({
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin;
-    if (!isAllowedOrigin(origin)) {
-      sendJson(res, 403, { error: 'Origin not allowed' });
+    if (!isAllowedHost(req.headers.host) || !isAllowedOrigin(origin)) {
+      sendJson(res, 403, { error: 'Origin or Host not allowed' });
       return;
     }
     setCorsHeaders(req, res);
@@ -102,6 +136,12 @@ export async function startRelayServer({
 
     const url = new URL(req.url || '/', `http://${host}:${port}`);
 
+    // Everything except /health requires the shared bearer token.
+    if (url.pathname !== '/health' && !tokensEqual(bearerFrom(req), token)) {
+      sendJson(res, 401, { error: 'Missing or invalid relay token' });
+      return;
+    }
+
     try {
       if (req.method === 'GET' && url.pathname === '/health') {
         sendJson(res, 200, {
@@ -109,7 +149,6 @@ export async function startRelayServer({
           host,
           port,
           extensionConnected: Boolean(activeExtSocket && activeExtSocket.readyState === 1),
-          extension: extInfo,
           installedClis: Object.keys(detectInstalledClis()),
         });
         return;
@@ -164,7 +203,15 @@ export async function startRelayServer({
 
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url || '/', `http://${host}:${port}`);
-    if (url.pathname !== '/ws' || !isAllowedOrigin(req.headers.origin)) {
+    const origin = req.headers.origin || '';
+    const isExtensionOrigin = /^(chrome|moz)-extension:\/\//.test(origin);
+    if (
+      url.pathname !== '/ws' ||
+      !isAllowedHost(req.headers.host) ||
+      !isExtensionOrigin ||
+      !isAllowedOrigin(origin) ||
+      !tokensEqual(url.searchParams.get('token') || '', token)
+    ) {
       socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
       socket.destroy();
       return;

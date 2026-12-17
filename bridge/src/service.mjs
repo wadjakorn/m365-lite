@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync, spawn } from 'node:child_process';
 import { DEFAULT_RELAY_PORT } from './relay.mjs';
 import { detectInstalledClis } from './cli-llm.mjs';
+import { readRelayToken } from './relay-auth.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -382,6 +383,7 @@ export async function stopRelayService({ port = DEFAULT_RELAY_PORT } = {}) {
     try {
       await fetch(`http://127.0.0.1:${port}/control/shutdown`, {
         method: 'POST',
+        headers: { Authorization: `Bearer ${readRelayToken() || ''}` },
         signal: AbortSignal.timeout(1500),
       });
     } catch {
@@ -433,7 +435,12 @@ export async function enableAutoStart({ port = DEFAULT_RELAY_PORT } = {}) {
   <key>RunAtLoad</key>
   <true/>
   <key>KeepAlive</key>
-  <false/>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
   <key>StandardOutPath</key>
   <string>${escapeXml(LOG_FILE)}</string>
   <key>StandardErrorPath</key>

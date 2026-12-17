@@ -372,10 +372,13 @@ export async function manageOutlookEmails(
 
     const results = [];
     for (const item of matched) {
+      if (!item.convId) {
+        // Without a stable id we cannot target this row; never act on the top row instead.
+        results.push({ ...item, status: 'skipped', reason: 'missing_convid' });
+        continue;
+      }
       try {
-        const rowLocator = item.convId
-          ? page.locator(`[data-convid="${item.convId}"]`).first()
-          : page.locator('#MailList [role="option"][data-focusable-row="true"]').first();
+        const rowLocator = page.locator(`[data-convid=${JSON.stringify(item.convId)}]`).first();
         await rowLocator.scrollIntoViewIfNeeded();
         await rowLocator.click({ button: 'right' });
         await page.waitForTimeout(350);
@@ -388,7 +391,7 @@ export async function manageOutlookEmails(
           await page.waitForTimeout(450);
           const folderOpt = page
             .locator('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"]')
-            .filter({ hasText: new RegExp(targetFolder.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') })
+            .filter({ hasText: exactLabel(targetFolder) })
             .first();
           await folderOpt.click();
           await page.waitForTimeout(450);
@@ -401,7 +404,7 @@ export async function manageOutlookEmails(
           await page.waitForTimeout(450);
           const catOpt = page
             .locator('[role="menu"] [role="menuitemcheckbox"], [role="menu"] [role="menuitem"]')
-            .filter({ hasText: new RegExp(category.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') })
+            .filter({ hasText: exactLabel(category) })
             .first();
           await catOpt.click();
           await page.waitForTimeout(350);
@@ -461,6 +464,12 @@ export async function searchOutlookEmails(session, { query, limit = 15 } = {}) {
   });
 }
 
+// Exact (case-insensitive, whitespace-trimmed) menu label match: "Inbox" must not hit "Inbox/Archive".
+function exactLabel(label) {
+  const esc = String(label).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^\\s*${esc}\\s*$`, 'i');
+}
+
 export async function readOutlookEmail(session, { convId = '', query = '', index = 0 } = {}) {
   return session.withPage('outlook', async (page) => {
     await ensureAppReady(page, OUTLOOK_MAIL_URL, MAIL_READY_SELECTOR, 'Outlook Mail');
@@ -486,7 +495,7 @@ export async function readOutlookEmail(session, { convId = '', query = '', index
               (r.innerText || '').toLowerCase().includes(q)
           );
         }
-        if (!match && rows[targetIndex]) {
+        if (!match && !targetConvId && !targetQuery && rows[targetIndex]) {
           match = rows[targetIndex];
         }
 
@@ -579,7 +588,8 @@ export async function replyOrForwardOutlookEmail(
           const q = targetQuery.toLowerCase();
           match = rows.find((r) => `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.toLowerCase().includes(q));
         }
-        if (!match && rows[targetIndex]) match = rows[targetIndex];
+        // Never fall back to a row by index when a convId/query was given but not found.
+        if (!match && !targetConvId && !targetQuery && rows[targetIndex]) match = rows[targetIndex];
         if (!match) return null;
         match.scrollIntoView({ block: 'center' });
         match.click();

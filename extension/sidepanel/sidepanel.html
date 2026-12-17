@@ -268,6 +268,8 @@
               Reuse your <code>claude</code> / <code>codex</code> / <code>agy</code> CLI subscriptions (no API key needed) and connect MCP/CLI directly to your open Chrome tabs.
             </p>
 
+            <ol id="relay-onboard" class="relay-onboard" aria-label="Relay setup checklist"></ol>
+
             <div class="relay-status-box">
               <div class="relay-status-row">
                 <span id="relay-srv-badge" class="chip off">Checking...</span>
@@ -287,11 +289,7 @@
             </div>
 
             <div id="relay-setup-box" class="relay-setup-box hidden">
-              <div class="hint">
-                <strong>One-time setup for 1-click Start / Auto-Start:</strong> double-click
-                <code>installers/Install M365 Lite Relay.command</code> (macOS) or
-                <code>Install-M365-Lite-Relay.bat</code> (Windows), or run:
-              </div>
+              <div id="relay-setup-hint" class="hint"></div>
               <div class="secret-row">
                 <input id="relay-setup-cmd" type="text" readonly />
                 <button id="btn-copy-setup-cmd" class="btn ghost small" type="button">Copy</button>
@@ -307,6 +305,10 @@
             <label class="field">
               <span>Relay WebSocket URL (localhost only)</span>
               <input id="cfg-relay-url" type="url" placeholder="ws://127.0.0.1:3865/ws" />
+            </label>
+            <label class="field">
+              <span>Relay token (optional — auto-filled by the Relay Helper; else paste from ~/.config/m365-lite/relay-token)</span>
+              <input id="cfg-relay-token" type="password" autocomplete="off" />
             </label>
             <div class="test-row">
               <button id="btn-probe-relay" class="btn ghost small" type="button">Refresh Status</button>

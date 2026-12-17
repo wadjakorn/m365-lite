@@ -98,13 +98,14 @@ export async function listTeamsChats(session, { limit = 20, query = '' } = {}) {
   });
 }
 
-async function openChatByName(page, chatName) {
+// exact=true (used before a real send) only accepts an exact first-line title match.
+async function openChatByName(page, chatName, { exact = false } = {}) {
   await ensureChatView(page);
   const target = (chatName || '').trim().toLowerCase();
   if (!target) throw new Error('chatName is required');
 
   // 1. Try matching directly in left rail
-  const clickedIndex = await page.evaluate((needle) => {
+  const clickedIndex = await page.evaluate(({ needle, exact }) => {
     const container =
       document.querySelector('[data-testid="simple-collab-rail"]') ||
       document.querySelector('[data-tid="simple-collab-dnd-rail"]') ||
@@ -125,7 +126,7 @@ async function openChatByName(page, chatName) {
         best = el;
         break;
       }
-      if (!best && (firstLine.includes(needle) || aria.includes(needle))) {
+      if (!exact && !best && (firstLine.includes(needle) || aria.includes(needle))) {
         best = el;
       }
     }
@@ -133,10 +134,10 @@ async function openChatByName(page, chatName) {
     if (best) {
       best.scrollIntoView({ block: 'center' });
       best.click();
-      return (best.innerText || '').split(/\n+/)[0] || needle;
+      return ((best.innerText || '').split(/\n+/)[0] || needle).trim();
     }
     return null;
-  }, target);
+  }, { needle: target, exact });
 
   if (!clickedIndex) {
     throw new Error(
@@ -226,7 +227,10 @@ export async function draftOrSendTeamsMessage(
   }
 
   return session.withPage('teams', async (page) => {
-    const matchedName = await openChatByName(page, chatName);
+    const matchedName = await openChatByName(page, chatName, { exact: confirmSend });
+    if (confirmSend && String(matchedName).toLowerCase() !== String(chatName).trim().toLowerCase()) {
+      throw new Error(`Refusing to send: opened chat "${matchedName}" does not exactly match "${chatName}"`);
+    }
 
     const editor = page
       .locator(

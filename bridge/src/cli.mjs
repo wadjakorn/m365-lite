@@ -66,7 +66,7 @@ function printHelp() {
 
 Usage:
   m365-lite relay [--port 3865]                     Start Local Relay in foreground
-  m365-lite service <install|uninstall|start|stop|restart|status|enable-autostart|disable-autostart|logs>
+  m365-lite service <install|uninstall|start|stop|restart|status|enable-autostart|disable-autostart|logs> [--json]
   m365-lite login                                   Open Chrome to sign in once (for Playwright fallback)
   m365-lite status                                  Check connection / auth status for Teams & Outlook
   m365-lite mcp [--headed]                          Start MCP stdio server for AI agents
@@ -80,9 +80,9 @@ Usage:
   m365-lite mail read [--conv-id "..."] [--query "..."] [--index 0]
   m365-lite mail folders
   m365-lite mail create-folder --name "Invoices"
-  m365-lite mail group [--by domain|sender|category|thread|date] [--folder inbox] [--unread] [--limit 40]
-  m365-lite mail manage --action mark_read|mark_unread|archive|delete|flag|unflag|pin|unpin|move|categorize [--folder "..."] [--category "..."] [--sender "..."] [--subject "..."] [--dry-run]
-  m365-lite mail reply|reply-all|forward [--conv-id "..."] [--index 0] [--to "..."] --body "..." [--send]
+  m365-lite mail group [--by sender|domain|subject|category|read_status] [--folder inbox] [--unread] [--limit 40]
+  m365-lite mail manage --action mark_read|mark_unread|archive|delete|flag|unflag|pin|unpin|move|categorize (--conv-ids "id1,id2" | --query "...") [--folder "..."] [--category "..."] [--limit 10] [--dry-run]
+  m365-lite mail reply|reply-all|forward (--conv-id "..." | --query "..." | --index 0) [--to "..."] --body "..." [--send]
   m365-lite mail compose --to "..." [--cc "..."] --subject "..." --body "..." [--send]
 
   m365-lite calendar list [--view day|workweek|week|month]
@@ -94,6 +94,24 @@ Global flags:
   --headed     Show browser window while running Playwright fallback
   --no-relay   Bypass Local Relay and force Playwright directly
 `);
+}
+
+// Human-readable service summary (use --json for the raw object).
+function printServiceSummary(res) {
+  const svc = res.service && typeof res.service === 'object' ? { ...res, ...res.service } : res;
+  const mark = (v) => (v ? 'yes' : 'no');
+  if (svc.ok === false && svc.error) console.log(`Error:          ${svc.error}`);
+  if (svc.running !== undefined) {
+    console.log(`Relay:          ${svc.running ? `running on 127.0.0.1:${svc.port ?? ''}` : 'stopped'}`);
+  }
+  if (svc.autostart !== undefined) console.log(`Start on login: ${mark(svc.autostart)}`);
+  if (svc.nativeHostInstalled !== undefined) console.log(`Native Helper:  ${mark(svc.nativeHostInstalled)}`);
+  if (svc.extensionConnected !== undefined) {
+    console.log(`Extension:      ${svc.extensionConnected ? 'connected' : 'not connected (open Teams/Outlook + enable Local Relay in Settings)'}`);
+  }
+  if (Array.isArray(svc.installedClis)) console.log(`AI CLIs:        ${svc.installedClis.join(', ') || 'none'}`);
+  if (svc.logFile) console.log(`Log:            ${svc.logFile}`);
+  if (Array.isArray(svc.lines)) console.log(svc.lines.join('\n'));
 }
 
 async function callWithRelay(method, params, fallbackFn, forceNoRelay = false) {
@@ -151,7 +169,11 @@ export async function runCli(argv = process.argv.slice(2)) {
     } else {
       throw new Error(`Unknown service action: ${action}`);
     }
-    console.log(JSON.stringify(res, null, 2));
+    if (!flags.json && (flags.pretty || process.stdout.isTTY)) {
+      printServiceSummary(res);
+    } else {
+      console.log(JSON.stringify(res, null, 2));
+    }
     return;
   }
 

@@ -110,8 +110,13 @@ Works across **macOS, Windows, and Linux** on Chrome, Edge, Brave, and Arc. Reus
 
 ### Local Relay Mode (Recommended — 1-Click Setup)
 
-- **macOS:** Double-click `installers/Install M365 Lite Relay.command`
-- **Windows:** Double-click `installers/Install-M365-Lite-Relay.bat`
+| OS | Install | Runs as (no terminal stays open) |
+| :--- | :--- | :--- |
+| macOS | Double-click `installers/Install M365 Lite Relay.command` | LaunchAgent `com.m365lite.relay` (restarts on crash) |
+| Linux | `./installers/install.sh` | `systemd --user` unit `m365-lite-relay` (restarts on failure); XDG autostart if systemd is unavailable |
+| Windows | Double-click `installers/Install-M365-Lite-Relay.bat` | Hidden process via `Startup\M365LiteRelay.vbs` |
+
+The installer window is only for setup — close it when it says *Done*. Re-run the installer after updating the repo. Uninstall: `./installers/install.sh --uninstall` (macOS/Linux) or `installers/Uninstall-M365-Lite-Relay.bat`. `m365-lite service status` prints a readable summary (`--json` for scripts).
 
 This installs the Chrome Native Messaging Helper, configures auto-start, and starts the local relay so you can **Start / Stop / Restart / View Logs** directly inside Side Panel → ⚙ Settings.
 
@@ -155,8 +160,8 @@ node ./bin/m365-lite.mjs mail read --index 0
 node ./bin/m365-lite.mjs mail folders
 node ./bin/m365-lite.mjs mail create-folder --name "Invoices"
 node ./bin/m365-lite.mjs mail group --by category --limit 30
-node ./bin/m365-lite.mjs mail manage --action archive --sender "newsletter@" --dry-run
-node ./bin/m365-lite.mjs mail manage --action move --folder "Invoices" --subject "Invoice"
+node ./bin/m365-lite.mjs mail manage --action archive --query "newsletter@" --dry-run
+node ./bin/m365-lite.mjs mail manage --action move --folder "Invoices" --query "Invoice"
 node ./bin/m365-lite.mjs mail reply --index 0 --body "Got it, reviewing now."             # Draft-first
 node ./bin/m365-lite.mjs mail compose --to "user@example.com" --subject "Hi" --body "Draft" # Draft-first
 
@@ -214,6 +219,7 @@ Add to your MCP client configuration (replace `/path/to/m365-lite` with your loc
 
 - **100% Local-First:** No backend server, no telemetry, no analytics. Triage state stays in IndexedDB; API keys stay in `chrome.storage.local` only.
 - **Loopback-Only Relay:** The Local Relay HTTP & WebSocket server listens exclusively on `127.0.0.1`.
+- **Token-Authenticated Relay:** All relay calls except `/health` need the bearer token in `~/.config/m365-lite/relay-token` (auto-created, `0600`). The extension gets it through the Native Helper; without the helper, paste it into Settings → Relay token.
 - **Draft-First by Design:** Outbound actions (`teams_send_message`, `mail_draft_or_send`, `mail_reply_or_forward`, `calendar_create_event`) default to draft-only and require explicit confirmation; bulk email actions support `dryRun: true` and cap batch sizes.
 - See [SECURITY.md](SECURITY.md) for security details and vulnerability reporting.
 

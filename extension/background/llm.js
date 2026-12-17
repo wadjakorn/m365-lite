@@ -1,6 +1,7 @@
 // Pluggable LLM client supporting Rules-only, Local Relay CLI (claude/codex/agy),
 // Gemini, OpenAI, Anthropic, OpenRouter, Ollama, and Custom OpenAI-compatible endpoints.
 
+import { getRelayToken } from './relay-client.js';
 import { LLM_PRESETS, PRIORITY_RANK, isFollowUpDue } from './rules.js';
 
 function buildPrompts(event, ruleResult, config) {
@@ -168,6 +169,10 @@ async function callProvider(llmConfig, systemPrompt, userPrompt, { maxTokens = 4
   // OpenAI, OpenRouter, Local Relay (OpenAI-compatible), or Custom OpenAI-Compatible endpoint
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  if (provider === 'relay' || /^http:\/\/(127\.0\.0\.1|localhost):3865\//.test(endpoint)) {
+    const relayToken = await getRelayToken();
+    if (relayToken) headers.Authorization = `Bearer ${relayToken}`;
+  }
   if (provider === 'openrouter') {
     headers['X-Title'] = 'M365 Lite Proactive Agent';
   }

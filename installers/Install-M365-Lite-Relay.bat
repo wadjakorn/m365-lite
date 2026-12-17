@@ -1,5 +1,5 @@
 @echo off
-setlocal
+setlocal EnableDelayedExpansion
 set "ROOT_DIR=%~dp0.."
 set "BRIDGE_DIR=%ROOT_DIR%\bridge"
 
@@ -11,6 +11,7 @@ echo.
 where node >nul 2>nul
 if errorlevel 1 (
   echo [ERROR] Node.js not found. Please install Node.js LTS from https://nodejs.org first.
+  echo         Or run: winget install OpenJS.NodeJS.LTS
   pause
   exit /b 1
 )
@@ -32,8 +33,8 @@ if errorlevel 1 (
   echo Could not auto-detect your Extension ID.
   echo Open chrome://extensions, copy the 32-character ID under "M365 Lite", and paste it below:
   set /p "EXT_ID=Extension ID: "
-  if not "%EXT_ID%"=="" (
-    node "%BRIDGE_DIR%\bin\m365-lite.mjs" service install --extension-id "%EXT_ID%"
+  if not "!EXT_ID!"=="" (
+    node "%BRIDGE_DIR%\bin\m365-lite.mjs" service install --extension-id "!EXT_ID!"
   ) else (
     node "%BRIDGE_DIR%\bin\m365-lite.mjs" service enable-autostart
     node "%BRIDGE_DIR%\bin\m365-lite.mjs" service start

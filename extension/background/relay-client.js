@@ -8,6 +8,44 @@ let reconnectAttempts = 0;
 let desiredConfig = { enabled: false, url: 'ws://127.0.0.1:3865/ws' };
 let activeHandlers = null;
 
+// Relay bearer token: fetched once via the Native Messaging host and cached in
+// chrome.storage.local; Settings may also supply it manually (relay.token).
+const NATIVE_HOST = 'com.m365lite.relay_manager';
+let cachedToken = null;
+
+export async function getRelayToken({ refresh = false } = {}) {
+  if (desiredConfig.token) return desiredConfig.token; // manual Settings value wins
+  if (cachedToken && !refresh) return cachedToken;
+  try {
+    const stored = await chrome.storage.local.get('m365RelayToken');
+    if (!refresh && stored?.m365RelayToken) {
+      cachedToken = stored.m365RelayToken;
+      return cachedToken;
+    }
+  } catch {
+    // storage unavailable
+  }
+  const fromNative = await new Promise((resolve) => {
+    try {
+      chrome.runtime.sendNativeMessage(NATIVE_HOST, { action: 'get_token' }, (res) => {
+        resolve(chrome.runtime.lastError ? null : res?.token || null);
+      });
+    } catch {
+      resolve(null);
+    }
+  });
+  const token = fromNative || null;
+  if (token) {
+    cachedToken = token;
+    try {
+      await chrome.storage.local.set({ m365RelayToken: token });
+    } catch {
+      // ignore
+    }
+  }
+  return token;
+}
+
 const state = {
   enabled: false,
   connected: false,
@@ -116,7 +154,17 @@ async function connectNow() {
 
     let ws;
     try {
-      ws = new WebSocket(url);
+      const token = await getRelayToken();
+      if (!token) {
+        state.lastError = 'Relay token unavailable (install the Relay Helper or paste the token in Settings)';
+        state.connected = false;
+        notifyChange();
+        scheduleReconnect();
+        return;
+      }
+      const wsUrl = new URL(url);
+      wsUrl.searchParams.set('token', token);
+      ws = new WebSocket(wsUrl.toString());
     } catch (err) {
       state.lastError = err instanceof Error ? err.message : String(err);
       state.connected = false;
@@ -230,6 +278,12 @@ async function connectNow() {
       const wasConnected = state.connected;
       state.connected = false;
       state.connectedAt = null;
+      if (!wasConnected) {
+        // Health check passed but the WS handshake failed → most likely a stale token.
+        // Re-fetch from the native host on the next attempt (manual Settings token still wins).
+        cachedToken = null;
+        chrome.storage.local.remove('m365RelayToken').catch(() => {});
+      }
       if (wasConnected || state.lastError) {
         notifyChange();
       }
@@ -248,9 +302,10 @@ export function syncRelayConnection(relayConfig, handlers) {
   }
   const nextEnabled = Boolean(relayConfig?.enabled);
   const nextUrl = String(relayConfig?.url || 'ws://127.0.0.1:3865/ws').trim();
-  const urlChanged = nextUrl !== desiredConfig.url;
+  const nextToken = String(relayConfig?.token || '').trim() || null;
+  const urlChanged = nextUrl !== desiredConfig.url || nextToken !== desiredConfig.token;
 
-  desiredConfig = { enabled: nextEnabled, url: nextUrl };
+  desiredConfig = { enabled: nextEnabled, url: nextUrl, token: nextToken };
   state.enabled = nextEnabled;
   state.url = nextUrl;
 

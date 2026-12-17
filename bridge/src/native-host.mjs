@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Chrome Native Messaging Host for M365 Lite Local Relay Manager
-// Strictly allowlisted actions: status, start, stop, restart, enable_autostart, disable_autostart, logs
+// Strictly allowlisted actions: status, start, stop, restart, enable_autostart, disable_autostart, logs, get_token
 
 import {
   disableAutoStart,
@@ -12,6 +12,7 @@ import {
   stopRelayService,
 } from './service.mjs';
 import { DEFAULT_RELAY_PORT } from './relay.mjs';
+import { ensureRelayToken } from './relay-auth.mjs';
 
 function writeNativeMessage(obj) {
   const json = Buffer.from(JSON.stringify(obj), 'utf8');
@@ -93,6 +94,9 @@ async function handleAction(msg) {
       return enableAutoStart({ port });
     case 'disable_autostart':
       return disableAutoStart({ port });
+    case 'get_token':
+      // Only reachable by extension IDs listed in the native host manifest (allowed_origins).
+      return { ok: true, token: ensureRelayToken() };
     case 'logs':
       return readRelayLogs(msg?.lines || 40);
     default:

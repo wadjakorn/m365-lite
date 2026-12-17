@@ -366,6 +366,94 @@
 
   // ---- Relay Service Control (Start / Stop / Restart / Auto-Start / Logs) ----
 
+  // ---- Relay onboarding checklist ----
+  let platformOs = null;
+  async function getPlatformOs() {
+    if (platformOs) return platformOs;
+    try {
+      platformOs = (await chrome.runtime.getPlatformInfo()).os; // 'mac' | 'win' | 'linux' | ...
+    } catch {
+      platformOs = 'linux';
+    }
+    return platformOs;
+  }
+
+  function setupInstructions(os, extId) {
+    if (os === 'win') {
+      return {
+        hint: 'Double-click <code>installers\\Install-M365-Lite-Relay.bat</code> in the m365-lite folder (needs Node.js 20+). If it asks for the Extension ID, paste the one below. Or run in a terminal:',
+        cmd: `installers\\Install-M365-Lite-Relay.bat`,
+      };
+    }
+    if (os === 'mac') {
+      return {
+        hint: 'Double-click <code>installers/Install M365 Lite Relay.command</code> in the m365-lite folder (needs Node.js 20+), or run in Terminal from that folder:',
+        cmd: `./installers/install.sh --extension-id ${extId}`,
+      };
+    }
+    return {
+      hint: 'Run in a terminal from the m365-lite folder (needs Node.js 20+):',
+      cmd: `./installers/install.sh --extension-id ${extId}`,
+    };
+  }
+
+  function renderRelayOnboarding(res) {
+    const list = document.getElementById('relay-onboard');
+    if (!list) return;
+    const relay = state.status?.relay || {};
+    const installed = Boolean(res.nativeHostAvailable);
+    const running = Boolean(res.running);
+    const connected = Boolean(relay.connected || res.extensionConnected);
+    const llmOn = (state.config?.llm?.provider || 'none') !== 'none';
+    const tokenProblem = /token/i.test(String(relay.lastError || ''));
+
+    const steps = [
+      {
+        done: installed,
+        title: 'Install the Relay on this computer',
+        detail: installed
+          ? 'Native Helper registered — Start/Stop work from here.'
+          : 'One-time: run the installer shown below, then press Re-check.',
+        action: installed ? null : { id: 'recheck', label: 'Re-check' },
+      },
+      {
+        done: running,
+        title: 'Relay is running',
+        detail: running ? 'Runs in the background and starts on login.' : 'Not responding on 127.0.0.1.',
+        action: running || !installed ? null : { id: 'start', label: 'Start' },
+      },
+      {
+        done: connected,
+        title: 'Connect this extension',
+        detail: connected
+          ? 'Connected — MCP / CLI now use your open Teams & Outlook tabs.'
+          : tokenProblem
+            ? 'Token rejected — press Connect again; if it persists re-run the installer.'
+            : relay.lastError || 'Turns on the WebSocket link to the Relay.',
+        action: connected || !running ? null : { id: 'connect', label: 'Connect' },
+      },
+      {
+        done: llmOn,
+        title: 'Pick an AI (optional)',
+        detail: llmOn
+          ? `Using ${state.config.llm.provider}.`
+          : 'Use your claude / codex / agy CLI subscription — no API key needed.',
+        action: llmOn || !connected ? null : { id: 'use-llm', label: 'Use Relay CLI' },
+      },
+    ];
+
+    const firstOpen = steps.findIndex((s) => !s.done);
+    list.innerHTML = steps
+      .map((s, i) => {
+        const cls = s.done ? 'done' : i === firstOpen ? 'current' : 'todo';
+        const btn = s.action
+          ? `<button type="button" class="btn small ${i === firstOpen ? 'primary' : 'ghost'}" data-onboard="${s.action.id}">${s.action.label}</button>`
+          : '';
+        return `<li class="${cls}"><span class="ob-mark">${s.done ? '✓' : i + 1}</span><div class="ob-body"><strong>${escapeHtml(s.title)}</strong><span class="hint">${escapeHtml(s.detail)}</span></div>${btn}</li>`;
+      })
+      .join('');
+  }
+
   function renderRelayControlStatus(res) {
     const srvBadge = document.getElementById('relay-srv-badge');
     const helperBadge = document.getElementById('relay-helper-badge');
@@ -398,11 +486,17 @@
 
     if (!res.nativeHostAvailable) {
       const extId = res.extensionId || chrome.runtime.id;
-      setupCmd.value = `node bridge/bin/m365-lite.mjs service install --extension-id ${extId}`;
+      getPlatformOs().then((os) => {
+        const { hint, cmd } = setupInstructions(os, extId);
+        document.getElementById('relay-setup-hint').innerHTML =
+          `${hint}<br>Extension ID: <code>${escapeHtml(extId)}</code>`;
+        setupCmd.value = cmd;
+      });
       setupBox.classList.remove('hidden');
     } else {
       setupBox.classList.add('hidden');
     }
+    renderRelayOnboarding(res);
   }
 
   async function refreshRelayControl() {
@@ -1640,6 +1734,7 @@
 
     document.getElementById('cfg-relay-enabled').checked = c.relay.enabled;
     document.getElementById('cfg-relay-url').value = c.relay.url;
+    document.getElementById('cfg-relay-token').value = c.relay.token || '';
 
     document.getElementById('cfg-llm-provider').value = c.llm.provider;
     document.getElementById('cfg-llm-endpoint').value = c.llm.endpoint;
@@ -1701,6 +1796,7 @@
       relay: {
         enabled: document.getElementById('cfg-relay-enabled').checked,
         url: document.getElementById('cfg-relay-url').value.trim() || 'ws://127.0.0.1:3865/ws',
+        token: document.getElementById('cfg-relay-token').value.trim(),
       },
       followUpHours: Number(document.getElementById('cfg-followup-hours').value) || 2,
       followUpReminder: document.getElementById('cfg-followup-reminder').checked,
@@ -2111,6 +2207,35 @@
         ? res.lines.join('\n')
         : res?.error || '(No logs yet)';
     logsBox.classList.remove('hidden');
+  });
+
+  document.getElementById('relay-onboard').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-onboard]');
+    if (!btn) return;
+    btn.disabled = true;
+    const action = btn.dataset.onboard;
+    try {
+      if (action === 'start') {
+        document.getElementById('btn-relay-start').click();
+        return;
+      }
+      if (action === 'connect') {
+        const cfg = readSettingsForm();
+        cfg.relay.enabled = true;
+        document.getElementById('cfg-relay-enabled').checked = true;
+        const res = await sendBg({ type: 'M365_SAVE_PROACTIVE_CONFIG', config: cfg });
+        if (res?.ok) state.config = res.config;
+        await new Promise((r) => setTimeout(r, 1200)); // let the WebSocket handshake finish
+        await refresh();
+      }
+      if (action === 'use-llm') {
+        document.getElementById('btn-use-relay-llm').click();
+        showToast('Relay CLI selected — press Save to keep it');
+      }
+      await refreshRelayControl();
+    } finally {
+      btn.disabled = false;
+    }
   });
 
   document.getElementById('btn-copy-setup-cmd').addEventListener('click', async () => {

@@ -19,6 +19,7 @@ import {
 import { askAgent, enrichWithLlm, generateDigestSummary, refineDraft, testLlmConnection } from './llm.js';
 import {
   getRelayState,
+  getRelayToken,
   probeRelayHealth,
   syncRelayConnection,
 } from './relay-client.js';
@@ -1045,8 +1046,10 @@ async function handleRelayControl(action, extra = {}) {
 
     if (action === 'stop' && health?.ok) {
       try {
+        const relayToken = await getRelayToken();
         await fetch(`http://127.0.0.1:${port}/control/shutdown`, {
           method: 'POST',
+          headers: { Authorization: `Bearer ${relayToken || ''}` },
           signal: AbortSignal.timeout(2000),
         });
       } catch {

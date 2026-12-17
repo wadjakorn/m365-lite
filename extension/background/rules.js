@@ -95,6 +95,7 @@ export const PROACTIVE_DEFAULTS = Object.freeze({
   relay: {
     enabled: false,
     url: 'ws://127.0.0.1:3865/ws',
+    token: '',
   },
   followUpHours: 2,
   followUpReminder: true,
@@ -172,6 +173,7 @@ export function normalizeProactiveConfig(raw) {
           ? Boolean(src.relay.enabled)
           : PROACTIVE_DEFAULTS.relay.enabled,
       url: String(src.relay?.url || PROACTIVE_DEFAULTS.relay.url).trim(),
+      token: String(src.relay?.token || '').trim(),
     },
     followUpHours,
     followUpReminder:

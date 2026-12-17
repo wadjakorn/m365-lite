@@ -140,7 +140,9 @@
         !unread &&
         !hasDraft &&
         (tailLines.some((l) => /^(?:you|คุณ)\s*[:：]/i.test(l)) ||
-          /(?:^|[,\s])(?:you|คุณ)\s*[:：]/i.test(aria));
+          // aria is comma-separated; only a segment that *starts* with "You:" counts
+          // (so "Thank you: ..." / "for you: ..." inside a preview does not)
+          aria.split(/[,،]/).some((seg) => /^\s*(?:you|คุณ)\s*[:：]/i.test(seg)));
 
       // Detect group/meeting chat vs 1:1 DM
       const otherPrefixInPreview = tailLines.some(
@@ -160,17 +162,21 @@
       const nowDate = new Date();
       let isRecentToday = false;
       let lastMessageMs = null;
-      const timeSource = tailLines.join(' ') + ' ' + aria;
+      // Only short, timestamp-like rail lines count; message preview text ("in 5 min", "just now?")
+      // must not mark a chat as recent.
+      const tsText = tailLines
+        .map((l) => l.trim())
+        .filter((l) => l.length > 0 && l.length <= 20 && !/[:：]\s/.test(l))
+        .join(' ');
       const hasOldDateMarker =
-        /\b(?:yesterday|เมื่อวาน|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(
-          tailLines.join(' ')
-        ) || /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(tailLines.join(' '));
+        /\b(?:yesterday|เมื่อวาน|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(tsText) ||
+        /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(tsText);
 
       if (!hasOldDateMarker) {
-        const relMin = /\b(\d{1,2})\s*(?:m|min|mins|นาที)\b/i.exec(tailLines.join(' '));
-        const relHr = /\b(\d{1,2})\s*(?:h|hr|hrs|ชม\.?)\b/i.exec(tailLines.join(' '));
-        const todMatch = /\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i.exec(tailLines.join(' ') || timeSource);
-        if (/\b(?:just now|now|เมื่อสักครู่)\b/i.test(tailLines.join(' '))) {
+        const relMin = /\b(\d{1,2})\s*(?:m|min|mins|นาที)\b/i.exec(tsText);
+        const relHr = /\b(\d{1,2})\s*(?:h|hr|hrs|ชม\.?)\b/i.exec(tsText);
+        const todMatch = /\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i.exec(tsText);
+        if (/\b(?:just now|now|เมื่อสักครู่)\b/i.test(tsText)) {
           isRecentToday = true;
           lastMessageMs = nowDate.getTime();
         } else if (relMin) {
@@ -764,11 +770,10 @@
   function matchTeamsRailNode(nodes, item) {
     const needle = String(item?.title || item?.roomId || '').trim().toLowerCase();
     if (!needle) return null;
-    return (
-      nodes.find((el) => (el.innerText || '').split(/\n+/)[0].trim().toLowerCase() === needle) ||
-      nodes.find((el) => (el.innerText || '').toLowerCase().includes(needle)) ||
-      null
-    );
+    const exactHit = nodes.find((el) => (el.innerText || '').split(/\n+/)[0].trim().toLowerCase() === needle);
+    // exact mode (used before a real send): never fall back to a substring/preview match
+    if (item?.exact) return exactHit || null;
+    return exactHit || nodes.find((el) => (el.innerText || '').toLowerCase().includes(needle)) || null;
   }
 
   async function openItemInPage(item) {
@@ -833,8 +838,10 @@
                 '[data-tid*="autosuggest"] [role="option"], [role="listbox"] [role="option"], [data-tid*="search-result"]'
               )
             );
-            const hit =
-              opts.find((o) => (o.innerText || '').toLowerCase().includes(lowerQ)) ||
+            const firstLine = (o) => (o.innerText || '').split(/\n+/)[0].trim().toLowerCase();
+            const hit = item?.exact
+              ? opts.find((o) => firstLine(o) === lowerQ)
+              : opts.find((o) => (o.innerText || '').toLowerCase().includes(lowerQ)) ||
               opts.find((o) => lowerQ.split(/\s+/).filter((w) => w.length >= 2).every((w) => (o.innerText || '').toLowerCase().includes(w)));
             if (hit) {
               hit.click();
@@ -936,9 +943,12 @@
       document.execCommand('insertText', false, text);
       return {
         ok: true,
+        matchedTitle: opened.matchedTitle || '',
         note: 'Draft inserted into Teams compose box (not sent). Review and press Enter to send.',
       };
     }
+
+    if (!opened.ok) return opened;
 
     // Outlook: try inserting into active reply editor if already open, else click Reply
     await sleep(500);
@@ -1043,14 +1053,20 @@
         if (!chatName) throw new Error('chatName is required');
         if (!message) throw new Error('message is required');
 
-        const inserted = await insertDraftInPage({ title: chatName }, message);
+        // A real send requires an exact chat-title match so a preview substring can't pick the wrong room.
+        const inserted = await insertDraftInPage({ title: chatName, exact: confirmSend }, message);
         if (!inserted.ok) throw new Error(inserted.error);
+        const matchedTitle = inserted.matchedTitle || '';
+        if (confirmSend && matchedTitle.toLowerCase() !== chatName.toLowerCase()) {
+          throw new Error(`Refusing to send: opened chat "${matchedTitle}" does not exactly match "${chatName}"`);
+        }
 
         if (!confirmSend) {
           return {
             status: 'draft_ready',
             sent: false,
             chatName,
+            matchedTitle,
             message,
             note: 'Message typed into Teams compose box (not sent). Pass confirmSend=true to actually send.',
           };
@@ -1072,6 +1088,7 @@
           status: 'sent',
           sent: true,
           chatName,
+          matchedTitle,
           message,
         };
       }
@@ -1245,8 +1262,7 @@
         );
         const tf = targetFolder.toLowerCase();
         const folderOpt =
-          subItems.find((el) => (el.innerText || '').trim().toLowerCase() === tf) ||
-          subItems.find((el) => (el.innerText || '').trim().toLowerCase().includes(tf));
+          subItems.find((el) => (el.innerText || '').trim().toLowerCase() === tf);
         if (!folderOpt) {
           closeAnyMenu();
           throw new Error(`Target folder "${targetFolder}" not found in Move menu. Call mail_list_folders first.`);
@@ -1274,8 +1290,7 @@
         );
         const cf = category.toLowerCase();
         const catOpt =
-          catItems.find((el) => (el.innerText || '').trim().toLowerCase() === cf) ||
-          catItems.find((el) => (el.innerText || '').trim().toLowerCase().includes(cf));
+          catItems.find((el) => (el.innerText || '').trim().toLowerCase() === cf);
         if (!catOpt) {
           closeAnyMenu();
           throw new Error(`Category "${category}" not found in Categorize menu.`);
@@ -1360,7 +1375,9 @@
       const limit = Number(params.limit || 20);
       const unreadOnly = Boolean(params.unreadOnly);
       if (folder && folder.toLowerCase() !== 'inbox') {
-        await switchOutlookFolder(folder);
+        if (!(await switchOutlookFolder(folder))) {
+          throw new Error(`Folder "${folder}" not found. Call mail_list_folders first.`);
+        }
       }
       let emails = scanOutlookMailList(Math.max(limit * 2, 50)).map((e) => ({
         convId: e.convId,
@@ -1391,7 +1408,9 @@
       const groupBy = String(params.groupBy || 'sender');
       const limit = Math.max(1, Math.min(Number(params.limit || 40), 80));
       if (folder && folder.toLowerCase() !== 'inbox') {
-        await switchOutlookFolder(folder);
+        if (!(await switchOutlookFolder(folder))) {
+          throw new Error(`Folder "${folder}" not found. Call mail_list_folders first.`);
+        }
       }
       let emails = scanOutlookMailList(limit);
       if (params.unreadOnly) emails = emails.filter((e) => e.unread);
@@ -1556,7 +1575,9 @@
         const q = String(query).toLowerCase();
         match = rows.find((r) => `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.toLowerCase().includes(q));
       }
-      if (!match) match = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
+      // index is only used when no convId/query was given; a failed targeted lookup must not hit row 0.
+      if (!match && (convId || query)) throw new Error('Matching email not found (convId/query)');
+      if (!match) match = rows[Number(index) || 0];
       if (!match) throw new Error('Matching email not found');
 
       match.scrollIntoView({ block: 'center' });
@@ -1663,16 +1684,7 @@
           title: query || '',
         });
         if (!opened.ok) {
-          if (params.strict) {
-            throw new Error(opened.error || 'Matching email not found in Outlook');
-          }
-          const rows = getOutlookMailRows();
-          const fallbackRow = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
-          if (!fallbackRow) throw new Error(opened.error || 'Matching email not found');
-          fallbackRow.scrollIntoView({ block: 'center' });
-          fallbackRow.click();
-          openedConvId = fallbackRow.getAttribute('data-convid') || '';
-          summaryLabel = (fallbackRow.getAttribute('aria-label') || '').slice(0, 260);
+          throw new Error(opened.error || 'Matching email not found in Outlook');
         } else {
           openedConvId = opened.convId || openedConvId;
         }
