@@ -302,21 +302,33 @@
   }
 
   function parseCalendarEvent(el, now = new Date()) {
+    // Outlook renders an outer [data-calitemid] wrapper with no aria-label around an inner
+    // [role="button"][aria-label] containing the real date, time, and Busy/Free/Canceled metadata.
+    // Skip outer wrappers that wrap an inner labeled button so we never create ghost undated events.
+    if (!el.getAttribute('aria-label') && el.querySelector('[role="button"][aria-label]')) {
+      return null;
+    }
+
     const aria = (el.getAttribute('aria-label') || '').trim();
     const text = (el.innerText || '').trim();
-    const calId = el.getAttribute('data-calitemid') || '';
+    const calId =
+      el.getAttribute('data-calitemid') ||
+      el.closest('[data-calitemid]')?.getAttribute('data-calitemid') ||
+      '';
 
-    const looksLikeEvent =
-      Boolean(calId) ||
-      (/\d{1,2}:\d{2}/.test(aria) && aria.length > 15 && aria.includes(','));
+    if (!aria || aria.length < 12) return null;
 
-    if (!looksLikeEvent) return null;
+    const parsedDate = parseDateFromAria(aria, now);
+    // Never fabricate today's date when Outlook's aria-label has no parseable date.
+    if (!parsedDate) return null;
 
     const title = (text.split(/\n+/)[0] || aria.split(',')[0] || '').trim();
     if (!title) return null;
 
     const lowerAria = aria.toLowerCase();
+    const lowerTitle = title.toLowerCase();
     const cancelled =
+      /^(canceled|cancelled|ยกเลิก)\s*[:：\-]/.test(lowerTitle) ||
       lowerAria.includes('canceled:') ||
       lowerAria.includes('cancelled:') ||
       lowerAria.includes('ยกเลิก');
@@ -327,7 +339,12 @@
     const isFree =
       lowerAria.includes('show as free') ||
       /\bstatus:\s*free\b/.test(lowerAria) ||
-      lowerAria.includes('แสดงเป็นว่าง');
+      /,\s*free(?:\s*,|$)/.test(lowerAria) ||
+      lowerAria.includes('แสดงเป็นว่าง') ||
+      /,\s*ว่าง(?:\s*,|$)/.test(lowerAria);
+    const tentative =
+      /,\s*tentative(?:\s*,|$)/.test(lowerAria) ||
+      lowerAria.includes('ไม่แน่นอน');
     const allDay = lowerAria.includes('all day') || lowerAria.includes('ตลอดวัน');
 
     // Find start and end times (e.g. "10:00 AM to 11:00 AM", "14:00 - 15:00", "10:00 ถึง 11:00")
@@ -339,19 +356,18 @@
       if (t) matches.push(t);
     }
 
-    const parsedDate = parseDateFromAria(aria, now);
-    if (!parsedDate && !calId) return null;
-    const baseDate = parsedDate || new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const dateKey = localDateKey(baseDate);
+    if (!allDay && matches.length === 0) return null;
+
+    const dateKey = localDateKey(parsedDate);
     let startMs = null;
     let endMs = null;
     let timeLabel = allDay ? 'All day' : '';
 
     if (!allDay && matches.length >= 1) {
       const startDate = new Date(
-        baseDate.getFullYear(),
-        baseDate.getMonth(),
-        baseDate.getDate(),
+        parsedDate.getFullYear(),
+        parsedDate.getMonth(),
+        parsedDate.getDate(),
         matches[0].h,
         matches[0].m,
         0,
@@ -360,9 +376,9 @@
       startMs = startDate.getTime();
       const endTok = matches[1] || { h: matches[0].h + 1, m: matches[0].m };
       const endDate = new Date(
-        baseDate.getFullYear(),
-        baseDate.getMonth(),
-        baseDate.getDate(),
+        parsedDate.getFullYear(),
+        parsedDate.getMonth(),
+        parsedDate.getDate(),
         endTok.h,
         endTok.m,
         0,
@@ -387,6 +403,7 @@
       cancelled,
       declined,
       isFree,
+      tentative,
       rawDetails: aria.slice(0, 320),
     };
   }
@@ -398,7 +415,7 @@
     if (!surface) return [];
 
     const nodes = Array.from(
-      surface.querySelectorAll('[role="button"][aria-label], [data-calitemid]')
+      surface.querySelectorAll('[role="button"][aria-label]')
     );
     const seen = new Set();
     const out = [];
@@ -406,8 +423,11 @@
 
     for (const el of nodes) {
       const parsed = parseCalendarEvent(el, now);
-      if (!parsed || seen.has(parsed.id)) continue;
+      if (!parsed) continue;
+      const dedupeKey = `${parsed.dateKey}|${parsed.timeLabel}|${parsed.title.toLowerCase()}`;
+      if (seen.has(parsed.id) || seen.has(dedupeKey)) continue;
       seen.add(parsed.id);
+      seen.add(dedupeKey);
       out.push(parsed);
       if (out.length >= limit) break;
     }

@@ -283,7 +283,7 @@ export function findActiveMeeting(meetings, now = new Date()) {
   if (!Array.isArray(meetings) || meetings.length === 0) return null;
   const nowMs = now instanceof Date ? now.getTime() : Number(now);
   for (const m of meetings) {
-    if (!m || m.allDay || m.cancelled || m.declined || m.isFree) continue;
+    if (!m || m.allDay || isNonAttendingMeeting(m)) continue;
     const start = Number(m.startMs);
     const end = Number(m.endMs);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
@@ -294,19 +294,41 @@ export function findActiveMeeting(meetings, now = new Date()) {
   return null;
 }
 
+function isNonAttendingMeeting(m) {
+  if (!m) return true;
+  if (m.cancelled || m.declined || m.isFree) return true;
+  const title = String(m.title || '').trim();
+  if (/^(canceled|cancelled|ยกเลิก)\s*[:：\-]/i.test(title)) return true;
+  const raw = String(m.rawDetails || '').toLowerCase();
+  if (raw && (/,\s*free(?:\s*,|$)/.test(raw) || /\bdeclined\b/.test(raw) || raw.includes('canceled:') || raw.includes('cancelled:'))) {
+    return true;
+  }
+  return false;
+}
+
 export function getTodaysMeetings(meetings, now = new Date()) {
   if (!Array.isArray(meetings) || meetings.length === 0) return [];
   const todayKey = getLocalDateKey(now);
-  return meetings
-    .filter((m) => {
-      if (!m || m.cancelled || m.declined || m.isFree) return false;
-      if (m.dateKey) return m.dateKey === todayKey;
-      if (Number.isFinite(Number(m.startMs))) {
-        return getLocalDateKey(new Date(Number(m.startMs))) === todayKey;
-      }
-      return false;
-    })
-    .sort((a, b) => (Number(a.startMs) || 0) - (Number(b.startMs) || 0));
+  const seen = new Set();
+  const out = [];
+  for (const m of meetings) {
+    if (isNonAttendingMeeting(m)) continue;
+    // Reject ghost wrapper entries that have neither a valid timestamp nor allDay flag
+    const hasValidTime = m.allDay || (m.startMs !== null && m.startMs !== undefined && Number.isFinite(Number(m.startMs)) && Number(m.startMs) > 0);
+    if (!hasValidTime) continue;
+
+    const effectiveKey =
+      m.startMs !== null && m.startMs !== undefined && Number.isFinite(Number(m.startMs)) && Number(m.startMs) > 0
+        ? getLocalDateKey(new Date(Number(m.startMs)))
+        : m.dateKey;
+    if (effectiveKey !== todayKey) continue;
+
+    const dedupeKey = `${effectiveKey}|${m.timeLabel || ''}|${String(m.title || '').trim().toLowerCase()}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push(m);
+  }
+  return out.sort((a, b) => (Number(a.startMs) || 0) - (Number(b.startMs) || 0));
 }
 
 export function shouldTriggerScheduledDigest(digestCfg, lastSentMap = {}, now = new Date()) {
