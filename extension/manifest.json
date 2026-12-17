@@ -11,7 +11,8 @@
     "alarms",
     "notifications",
     "sidePanel",
-    "nativeMessaging"
+    "nativeMessaging",
+    "scripting"
   ],
   "host_permissions": [
     "https://teams.cloud.microsoft/*",

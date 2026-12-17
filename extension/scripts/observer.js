@@ -1,4 +1,8 @@
 (() => {
+  if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
+    if (globalThis.__m365LiteObserverRuntimeId === chrome.runtime.id) return;
+    globalThis.__m365LiteObserverRuntimeId = chrome.runtime.id;
+  }
   const HOST = location.hostname.toLowerCase();
   const APP_TYPE = HOST.includes('outlook.') ? 'outlook' : 'teams';
 
@@ -799,10 +803,21 @@
     setTimeout(() => runPassiveScan(true), 4000);
     setTimeout(() => runPassiveScan(false), 9000);
 
-    const mo = new MutationObserver(() => scheduleScan());
+    const mo = new MutationObserver(() => {
+      if (!chrome.runtime?.id) {
+        mo.disconnect();
+        return;
+      }
+      scheduleScan();
+    });
     mo.observe(document.documentElement, { childList: true, subtree: true });
 
-    setInterval(() => {
+    const iv = setInterval(() => {
+      if (!chrome.runtime?.id) {
+        mo.disconnect();
+        clearInterval(iv);
+        return;
+      }
       if (document.visibilityState === 'visible' || initialScanDone) {
         runPassiveScan(false);
       }

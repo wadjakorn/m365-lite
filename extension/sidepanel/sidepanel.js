@@ -902,6 +902,18 @@
     }
   }
 
+  function openChatWithContextQuote({ quoteText, prefill = '', threadId = 'general' }) {
+    activeThreadId = threadId;
+    replyToMsg = quoteText ? { id: `digest-${Date.now()}`, role: 'assistant', text: quoteText } : null;
+    switchTab('chat');
+    const inp = document.getElementById('chat-input');
+    if (prefill) {
+      inp.value = prefill;
+      inp.setSelectionRange(0, prefill.length);
+    }
+    inp.focus();
+  }
+
   function renderDigestPanel() {
     const d = state.digest;
     if (!d) return;
@@ -924,8 +936,46 @@
         <div>${escapeHtml(d.aiSummary.summary)}</div>
         ${hl ? `<div class="digest-section-title">Highlights</div><ul class="digest-bullets">${hl}</ul>` : ''}
         ${acts ? `<div class="digest-section-title">Next Actions</div><ul class="digest-bullets">${acts}</ul>` : ''}
-        <div class="hint">Generated ${escapeHtml(formatRelativeTime(d.aiSummary.generatedAt))} via ${escapeHtml(d.aiSummary.provider || 'LLM')}</div>
+        <div class="digest-ai-foot">
+          <span class="hint">Generated ${escapeHtml(formatRelativeTime(d.aiSummary.generatedAt))} via ${escapeHtml(d.aiSummary.provider || 'LLM')}</span>
+          <div class="digest-row-actions">
+            <button class="btn ghost small" data-digest-act="ask-summary" type="button">💬 Ask</button>
+            <button class="btn ghost small" data-digest-act="note-summary" type="button">📌 Note</button>
+          </div>
+        </div>
       `;
+
+      const summaryBundle = [
+        `Executive Briefing: ${d.aiSummary.headline || ''}`,
+        d.aiSummary.summary,
+        ...(d.aiSummary.nextActions || []).map((a) => `- ${a}`),
+      ]
+        .filter(Boolean)
+        .join('\n')
+        .slice(0, 600);
+
+      aiBody.querySelector('[data-digest-act="ask-summary"]').addEventListener('click', () => {
+        openChatWithContextQuote({
+          quoteText: summaryBundle,
+          prefill: '',
+          threadId: 'general',
+        });
+      });
+
+      aiBody.querySelector('[data-digest-act="note-summary"]').addEventListener('click', async () => {
+        const res = await sendBg({
+          type: 'M365_ADD_NOTE',
+          itemId: null,
+          text: summaryBundle.slice(0, 400),
+          source: 'digest',
+        });
+        if (res && res.ok) {
+          showToast('Saved briefing to General Notes');
+          await refresh();
+        } else {
+          showToast(res?.error || 'Could not save note');
+        }
+      });
     } else {
       const hasLlm = state.config?.llm?.provider && state.config.llm.provider !== 'none';
       aiBody.innerHTML = `<p class="hint">${
@@ -937,21 +987,41 @@
 
     const meetingsList = document.getElementById('digest-meetings-list');
     const meetings = d.meetings || [];
+    meetingsList.innerHTML = '';
     if (meetings.length === 0) {
-      meetingsList.innerHTML =
-        '<p class="hint">No meetings captured yet. Open Outlook Calendar tab once to sync today\'s schedule.</p>';
+      const emptyWrap = document.createElement('div');
+      emptyWrap.className = 'digest-empty-row';
+      emptyWrap.innerHTML = `
+        <p class="hint">No meetings captured yet. Open Outlook Calendar once to sync today's schedule.</p>
+        <button class="btn ghost small" type="button">Open Calendar</button>
+      `;
+      emptyWrap.querySelector('button').addEventListener('click', () => {
+        chrome.tabs.create({ url: 'https://outlook.cloud.microsoft/calendar/view/week', active: true });
+      });
+      meetingsList.appendChild(emptyWrap);
     } else {
-      meetingsList.innerHTML = meetings
-        .map(
-          (m) => `
-          <div class="digest-row">
-            <div class="digest-row-main">
-              <div class="digest-row-title">${escapeHtml(m.title)}</div>
-              <div class="digest-row-sub">${escapeHtml(m.timeLabel || m.rawDetails || '')}</div>
-            </div>
-          </div>`
-        )
-        .join('');
+      for (const m of meetings) {
+        const row = document.createElement('div');
+        row.className = 'digest-row';
+        row.innerHTML = `
+          <div class="digest-row-main">
+            <div class="digest-row-title">${escapeHtml(m.title)}</div>
+            <div class="digest-row-sub">${escapeHtml(m.timeLabel || m.rawDetails || '')}</div>
+          </div>
+          <div class="digest-row-actions">
+            <button class="btn ghost small" data-act="prep" type="button" title="Prepare for this meeting with Agent">💬 Prep</button>
+          </div>
+        `;
+        row.querySelector('[data-act="prep"]').addEventListener('click', () => {
+          const mtgInfo = `📅 Meeting: ${m.title}${m.timeLabel ? ` (${m.timeLabel})` : ''}${m.rawDetails && m.rawDetails !== m.timeLabel ? ` — ${m.rawDetails}` : ''}`;
+          openChatWithContextQuote({
+            quoteText: mtgInfo,
+            prefill: `ช่วยเตรียมตัวสำหรับประชุม "${m.title}" หน่อย มีเมลหรือแชทไหนที่เกี่ยวข้อง และควรเตรียมประเด็นอะไรบ้าง?`,
+            threadId: 'general',
+          });
+        });
+        meetingsList.appendChild(row);
+      }
     }
 
     const topList = document.getElementById('digest-top-list');
@@ -973,9 +1043,22 @@
             </div>
             <div class="digest-row-sub">${escapeHtml(item.summary || '')}</div>
           </div>
-          <button class="btn small" type="button">Open</button>
+          <div class="digest-row-actions">
+            <button class="btn ghost small" data-act="ask" type="button" title="Ask Agent about this item">💬 Ask</button>
+            <button class="btn small" data-act="open" type="button">Open</button>
+          </div>
         `;
-        row.querySelector('button').addEventListener('click', async () => {
+        row.querySelector('[data-act="ask"]').addEventListener('click', async () => {
+          const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId: item.id });
+          if (res && res.ok && res.thread) {
+            chatThreads = res.threads || chatThreads;
+            activeThreadId = res.thread.id;
+            replyToMsg = null;
+          }
+          switchTab('chat');
+          document.getElementById('chat-input').focus();
+        });
+        row.querySelector('[data-act="open"]').addEventListener('click', async () => {
           const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
           if (!res.ok) showToast(res.error || 'Could not open item');
         });
@@ -1449,8 +1532,36 @@
   });
 
   document.getElementById('btn-scan').addEventListener('click', async () => {
-    const res = await sendBg({ type: 'M365_TRIGGER_SCAN' });
-    showToast(res.tabsPinged > 0 ? `Scanning ${res.tabsPinged} tab(s)...` : 'Open Teams or Outlook tab first');
+    const res = await sendBg({ type: 'M365_TRIGGER_SCAN', autoOpen: true });
+    if (!res) {
+      showToast('Scan failed');
+      return;
+    }
+    if (res.disabled) {
+      showToast('Proactive Agent is paused — enable in ⚙ Settings');
+    } else if (Array.isArray(res.opened) && res.opened.length > 0) {
+      const openedNames = res.opened.join(' & ');
+      showToast(
+        res.tabsPinged > 0
+          ? `Opened ${openedNames} · Scanning ${res.tabsPinged} open tab(s)...`
+          : `Opened ${openedNames} in background — scanning shortly...`
+      );
+      setTimeout(refresh, 4500);
+    } else if (res.tabsPinged > 0) {
+      showToast(
+        res.reconnected
+          ? `Reconnected & scanning ${res.tabsPinged} tab(s)...`
+          : `Scanning ${res.tabsPinged} tab(s)...`
+      );
+    } else if (res.woken > 0) {
+      showToast(`Waking ${res.woken} sleeping tab(s) to scan...`);
+      setTimeout(refresh, 4500);
+    } else if (res.foundTabs > 0) {
+      showToast('Teams/Outlook tab is still loading — retrying shortly...');
+      setTimeout(refresh, 3500);
+    } else {
+      showToast('Watch Teams & Outlook are both off in ⚙ Settings');
+    }
     setTimeout(refresh, 1400);
   });
 

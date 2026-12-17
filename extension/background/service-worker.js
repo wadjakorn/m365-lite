@@ -63,12 +63,67 @@ async function ensureAlarms() {
   }
 }
 
+function classifyM365Url(rawUrl) {
+  if (!rawUrl) return null;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    if (host === 'teams.cloud.microsoft' || host.endsWith('.teams.cloud.microsoft') || host === 'teams.microsoft.com' || host.endsWith('.teams.microsoft.com')) {
+      return 'teams';
+    }
+    if (
+      host === 'outlook.cloud.microsoft' ||
+      host.endsWith('.outlook.cloud.microsoft') ||
+      host === 'outlook.office.com' ||
+      host === 'outlook.office365.com' ||
+      host === 'outlook.live.com'
+    ) {
+      return 'outlook';
+    }
+  } catch {
+    // ignore malformed URL
+  }
+  return null;
+}
+
 async function findM365Tabs() {
-  const [teamsTabs, outlookTabs] = await Promise.all([
-    chrome.tabs.query({ url: TEAMS_URL_PATTERNS }),
-    chrome.tabs.query({ url: OUTLOOK_URL_PATTERNS }),
-  ]);
+  const allTabs = await chrome.tabs.query({});
+  const teamsTabs = [];
+  const outlookTabs = [];
+  for (const tab of allTabs) {
+    const kind = classifyM365Url(tab.url || tab.pendingUrl || '');
+    if (kind === 'teams') teamsTabs.push(tab);
+    else if (kind === 'outlook') outlookTabs.push(tab);
+  }
   return { teamsTabs, outlookTabs };
+}
+
+async function sendToM365Tab(tab, payload) {
+  if (!tab?.id) throw new Error('Invalid tab');
+  if (tab.discarded) {
+    await chrome.tabs.reload(tab.id).catch(() => {});
+    return { ok: false, woken: true };
+  }
+  try {
+    const res = await chrome.tabs.sendMessage(tab.id, payload);
+    return { ok: true, res, reconnected: false };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    // Re-inject observer into already-open tab if extension was reloaded or tab predated install
+    if (chrome.scripting?.executeScript) {
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['scripts/defaults.js', 'scripts/observer.js'],
+        });
+        await new Promise((r) => setTimeout(r, 380));
+        const res = await chrome.tabs.sendMessage(tab.id, payload);
+        return { ok: true, res, reconnected: true };
+      } catch (reErr) {
+        throw new Error(reErr instanceof Error ? reErr.message : msg);
+      }
+    }
+    throw err;
+  }
 }
 
 async function protectOpenTabs() {
@@ -506,32 +561,67 @@ async function buildDigestPayload(configOverride) {
   };
 }
 
-async function triggerScanOnTabs() {
+async function triggerScanOnTabs({ autoOpen = false } = {}) {
   const config = await loadProactiveConfig();
-  if (!config.enabled) return { tabsPinged: 0 };
+  if (!config.enabled) {
+    return { disabled: true, tabsPinged: 0, foundTabs: 0, reconnected: 0, woken: 0, opened: [] };
+  }
 
   const { teamsTabs, outlookTabs } = await findM365Tabs();
+  const opened = [];
+
+  if (autoOpen) {
+    if (config.watchTeams && teamsTabs.length === 0) {
+      const created = await chrome.tabs.create({ url: 'https://teams.cloud.microsoft/', active: false });
+      if (created?.id && config.protectTabs) {
+        chrome.tabs.update(created.id, { autoDiscardable: false }).catch(() => {});
+      }
+      opened.push('Teams');
+    }
+    if (config.watchOutlook && outlookTabs.length === 0) {
+      const created = await chrome.tabs.create({ url: 'https://outlook.cloud.microsoft/mail/', active: false });
+      if (created?.id && config.protectTabs) {
+        chrome.tabs.update(created.id, { autoDiscardable: false }).catch(() => {});
+      }
+      opened.push('Outlook');
+    }
+  }
+
   const targets = [
     ...(config.watchTeams ? teamsTabs : []),
     ...(config.watchOutlook ? outlookTabs : []),
   ];
 
   let pinged = 0;
+  let reconnected = 0;
+  let woken = 0;
   for (const tab of targets) {
     if (!tab.id) continue;
     try {
-      await chrome.tabs.sendMessage(tab.id, { type: 'M365_SCAN_NOW' });
-      pinged++;
+      const out = await sendToM365Tab(tab, { type: 'M365_SCAN_NOW' });
+      if (out.ok) {
+        pinged++;
+        if (out.reconnected) reconnected++;
+      } else if (out.woken) {
+        woken++;
+      }
     } catch {
-      // Content script might not be ready on newly loading tab
+      // Tab may still be loading or on a sign-in redirect
     }
   }
-  return { tabsPinged: pinged };
+  return {
+    disabled: false,
+    tabsPinged: pinged,
+    foundTabs: targets.length,
+    reconnected,
+    woken,
+    opened,
+  };
 }
 
 async function focusAndSendToSourceTab(item, payload) {
-  const patterns = item.source === 'teams' ? TEAMS_URL_PATTERNS : OUTLOOK_URL_PATTERNS;
-  const tabs = await chrome.tabs.query({ url: patterns });
+  const { teamsTabs, outlookTabs } = await findM365Tabs();
+  const tabs = item.source === 'teams' ? teamsTabs : outlookTabs;
 
   let targetTab = tabs.find((t) => t.id === item.tabId) || tabs[0];
   if (!targetTab) {
@@ -549,8 +639,9 @@ async function focusAndSendToSourceTab(item, payload) {
   }
 
   try {
-    const res = await chrome.tabs.sendMessage(targetTab.id, payload);
-    return res || { ok: true };
+    const out = await sendToM365Tab(targetTab, payload);
+    if (out.woken) return { ok: true, woken: true };
+    return out.res || { ok: true };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
@@ -592,11 +683,15 @@ async function sendTabRpc(tab, method, params) {
   if (!tab?.id) {
     throw new Error(`No open tab available for ${method}`);
   }
-  const res = await chrome.tabs.sendMessage(tab.id, {
+  const out = await sendToM365Tab(tab, {
     type: 'M365_RPC_EXEC',
     method,
     params,
   });
+  if (out.woken) {
+    throw new Error(`Tab was sleeping and is waking up — try again in a moment.`);
+  }
+  const res = out.res;
   if (!res || !res.ok) {
     throw new Error(res?.error || `Tab RPC "${method}" failed`);
   }
@@ -1251,7 +1346,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       case 'M365_TRIGGER_SCAN': {
-        const res = await triggerScanOnTabs();
+        const res = await triggerScanOnTabs({ autoOpen: Boolean(msg.autoOpen) });
         return { ok: true, ...res };
       }
 
