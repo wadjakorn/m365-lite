@@ -1,5 +1,6 @@
 (() => {
-  const { DEFAULTS, STORAGE_KEY, normalizeSettings } = globalThis.M365LiteConfig;
+  const { DEFAULTS, LITE_SUB_KEYS, STORAGE_KEY, normalizeSettings, applyLiteToggle } =
+    globalThis.M365LiteConfig;
   const LOCAL_MIRROR_KEY = 'm365-lite-settings-v1';
 
   const HOST = location.hostname.toLowerCase();
@@ -217,7 +218,7 @@
     }
     if (section === 'search') {
       if (settings.enabled && settings.hideTopBar) {
-        persistSettings({ hideTopBar: false });
+        persistSettings(applyLiteToggle(settings, 'hideTopBar', { nextVal: false, appType: APP_TYPE }));
       }
       setTimeout(() => {
         const searchInput =
@@ -310,6 +311,12 @@
       menu.classList.toggle('open', menuOpen);
     }
 
+    const isLiteOn = Boolean(settings.enabled);
+    const subOpts = pillShadow.getElementById('m365-sub-opts');
+    const pausedNote = pillShadow.getElementById('m365-paused-note');
+    if (subOpts) subOpts.classList.toggle('paused', !isLiteOn);
+    if (pausedNote) pausedNote.classList.toggle('visible', !isLiteOn);
+
     const toggleMap = {
       enabled: 'm365-opt-enabled',
       hideAppBar: 'm365-opt-appbar',
@@ -317,14 +324,25 @@
       hideRibbon: 'm365-opt-ribbon',
       hideSidebar: 'm365-opt-sidebar',
       compactMode: 'm365-opt-compact',
+      hideClutter: 'm365-opt-clutter',
       privacyBlur: 'm365-opt-blur',
     };
 
     Object.entries(toggleMap).forEach(([key, id]) => {
       const btn = pillShadow.getElementById(id);
-      if (btn) {
-        btn.classList.toggle('on', Boolean(settings[key]));
-        btn.setAttribute('aria-pressed', String(Boolean(settings[key])));
+      if (!btn) return;
+      const isSub = LITE_SUB_KEYS.includes(key);
+      const effectiveOn = isSub ? isLiteOn && Boolean(settings[key]) : Boolean(settings[key]);
+      const remembered = isSub && !isLiteOn && Boolean(settings[key]);
+      btn.classList.toggle('on', effectiveOn);
+      btn.classList.toggle('remembered', remembered);
+      btn.setAttribute('aria-pressed', String(effectiveOn));
+      if (remembered) {
+        btn.title = 'Remembered — restores when Lite Mode is ON (click to turn on now)';
+      } else if (isSub && !isLiteOn) {
+        btn.title = 'Click to turn on Lite Mode with this option';
+      } else {
+        btn.removeAttribute('title');
       }
     });
   }
@@ -350,7 +368,7 @@
         ? `
           <button id="m365-opt-ribbon" class="opt" data-toggle="hideRibbon" type="button">
             <span>Hide Ribbon <span class="hint">⌥⇧R</span></span>
-            <span class="switch"></span>
+            <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
           </button>
         `
         : '';
@@ -482,6 +500,55 @@
         }
         .opt.on .switch { background: #b84b29; }
         .opt.on .switch::after { transform: translateX(12px); }
+        .opt.master {
+          background: rgba(244, 240, 232, 0.05);
+          border: 1px solid rgba(244, 240, 232, 0.09);
+          font-weight: 600;
+          padding: 7px 8px;
+          margin-bottom: 6px;
+        }
+        .opt.master:hover { background: rgba(244, 240, 232, 0.09); }
+        .opt.master.on { border-color: rgba(184, 75, 41, 0.45); }
+        .sub-opts {
+          margin-left: 5px;
+          padding-left: 8px;
+          border-left: 2px solid rgba(184, 75, 41, 0.45);
+          transition: border-color 140ms ease;
+        }
+        .sub-opts.paused {
+          border-left-color: rgba(244, 240, 232, 0.14);
+        }
+        .sub-opts.paused .opt {
+          opacity: 0.56;
+        }
+        .sub-opts.paused .opt:hover {
+          opacity: 0.96;
+        }
+        .opt-right {
+          display: inline-flex;
+          align-items: center;
+          gap: 6px;
+          flex-shrink: 0;
+        }
+        .saved-dot {
+          display: none;
+          width: 5px;
+          height: 5px;
+          border-radius: 50%;
+          background: #e28362;
+          opacity: 0.85;
+        }
+        .opt.remembered .saved-dot {
+          display: inline-block;
+        }
+        .paused-note {
+          display: none;
+          font-size: 10px;
+          color: #969187;
+          padding: 0 6px 4px;
+          line-height: 1.3;
+        }
+        .paused-note.visible { display: block; }
         .toast {
           position: fixed;
           left: 12px;
@@ -508,31 +575,38 @@
           <button class="nav-btn primary" data-nav="inbox" type="button">Proactive Inbox (⌥⇧I)</button>
           <div class="divider"></div>
           <div class="sec-title">View</div>
-          <button id="m365-opt-enabled" class="opt" data-toggle="enabled" type="button">
+          <button id="m365-opt-enabled" class="opt master" data-toggle="enabled" type="button">
             <span>Lite Mode <span class="hint">⌥⇧M</span></span>
             <span class="switch"></span>
           </button>
-          <button id="m365-opt-appbar" class="opt" data-toggle="hideAppBar" type="button">
-            <span>Hide App Rail</span>
-            <span class="switch"></span>
-          </button>
-          <button id="m365-opt-topbar" class="opt" data-toggle="hideTopBar" type="button">
-            <span>Hide Top Bar <span class="hint">⌥⇧T</span></span>
-            <span class="switch"></span>
-          </button>
-          ${ribbonToggleHtml}
-          <button id="m365-opt-sidebar" class="opt" data-toggle="hideSidebar" type="button">
-            <span>${sidebarLabel} <span class="hint">⌥⇧S</span></span>
-            <span class="switch"></span>
-          </button>
-          <button id="m365-opt-compact" class="opt" data-toggle="compactMode" type="button">
-            <span>Compact UI</span>
-            <span class="switch"></span>
-          </button>
-          <button id="m365-opt-blur" class="opt" data-toggle="privacyBlur" type="button">
-            <span>Privacy Blur <span class="hint">⌥⇧B</span></span>
-            <span class="switch"></span>
-          </button>
+          <div id="m365-sub-opts" class="sub-opts">
+            <div id="m365-paused-note" class="paused-note">Paused · click any option to turn on</div>
+            <button id="m365-opt-appbar" class="opt" data-toggle="hideAppBar" type="button">
+              <span>Hide App Rail</span>
+              <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
+            </button>
+            <button id="m365-opt-topbar" class="opt" data-toggle="hideTopBar" type="button">
+              <span>Hide Top Bar <span class="hint">⌥⇧T</span></span>
+              <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
+            </button>
+            ${ribbonToggleHtml}
+            <button id="m365-opt-sidebar" class="opt" data-toggle="hideSidebar" type="button">
+              <span>${sidebarLabel} <span class="hint">⌥⇧S</span></span>
+              <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
+            </button>
+            <button id="m365-opt-compact" class="opt" data-toggle="compactMode" type="button">
+              <span>Compact UI</span>
+              <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
+            </button>
+            <button id="m365-opt-clutter" class="opt" data-toggle="hideClutter" type="button">
+              <span>Hide Clutter</span>
+              <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
+            </button>
+            <button id="m365-opt-blur" class="opt" data-toggle="privacyBlur" type="button">
+              <span>Privacy Blur <span class="hint">⌥⇧B</span></span>
+              <span class="opt-right"><span class="saved-dot"></span><span class="switch"></span></span>
+            </button>
+          </div>
         </div>
         <button id="m365-pill-btn" class="pill" type="button" title="M365 Lite Controls (Alt+Shift+M to toggle)">
           <span id="m365-status-dot" class="dot"></span>
@@ -554,7 +628,16 @@
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
         const key = btn.getAttribute('data-toggle');
-        persistSettings({ [key]: !settings[key] });
+        const wasEnabled = Boolean(settings.enabled);
+        const next = applyLiteToggle(settings, key, { appType: APP_TYPE });
+        persistSettings(next);
+        if (key === 'enabled') {
+          showToast(next.enabled ? 'Lite Mode: ON' : 'Full UI Mode');
+        } else if (!wasEnabled && next.enabled) {
+          showToast('Lite Mode resumed');
+        } else if (wasEnabled && !next.enabled) {
+          showToast('All options off · Full UI Mode');
+        }
       });
     });
 
@@ -592,26 +675,39 @@
     if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey) return;
     const code = e.code;
 
+    const toggleShortcut = (key, onMsg, offMsg) => {
+      const wasEnabled = Boolean(settings.enabled);
+      const next = applyLiteToggle(settings, key, { appType: APP_TYPE });
+      persistSettings(next);
+      if (key === 'enabled') {
+        showToast(next.enabled ? onMsg : offMsg);
+        return;
+      }
+      const label = next[key] ? onMsg : offMsg;
+      if (!wasEnabled && next.enabled) {
+        showToast(`Lite Mode ON · ${label}`);
+      } else if (wasEnabled && !next.enabled) {
+        showToast(`${label} · Full UI Mode`);
+      } else {
+        showToast(label);
+      }
+    };
+
     if (code === 'KeyM') {
       e.preventDefault();
-      persistSettings({ enabled: !settings.enabled });
-      showToast(settings.enabled ? 'M365 Lite: ON' : 'Full UI Mode');
+      toggleShortcut('enabled', 'M365 Lite: ON', 'Full UI Mode');
     } else if (code === 'KeyS') {
       e.preventDefault();
-      persistSettings({ enabled: true, hideSidebar: !settings.hideSidebar });
-      showToast(settings.hideSidebar ? 'Sidebar hidden' : 'Sidebar shown');
+      toggleShortcut('hideSidebar', 'Sidebar hidden', 'Sidebar shown');
     } else if (code === 'KeyT') {
       e.preventDefault();
-      persistSettings({ enabled: true, hideTopBar: !settings.hideTopBar });
-      showToast(settings.hideTopBar ? 'Top bar hidden' : 'Top bar shown');
+      toggleShortcut('hideTopBar', 'Top bar hidden', 'Top bar shown');
     } else if (code === 'KeyR' && APP_TYPE === 'outlook') {
       e.preventDefault();
-      persistSettings({ enabled: true, hideRibbon: !settings.hideRibbon });
-      showToast(settings.hideRibbon ? 'Ribbon hidden' : 'Ribbon shown');
+      toggleShortcut('hideRibbon', 'Ribbon hidden', 'Ribbon shown');
     } else if (code === 'KeyB') {
       e.preventDefault();
-      persistSettings({ enabled: true, privacyBlur: !settings.privacyBlur });
-      showToast(settings.privacyBlur ? 'Privacy Blur: ON' : 'Privacy Blur: OFF');
+      toggleShortcut('privacyBlur', 'Privacy Blur: ON', 'Privacy Blur: OFF');
     } else if (code === 'KeyI') {
       e.preventDefault();
       chrome.runtime.sendMessage({ type: 'M365_OPEN_SIDEPANEL' }).catch(() => {});

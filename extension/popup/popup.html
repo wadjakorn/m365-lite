@@ -25,10 +25,13 @@
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
           </svg>
         </button>
-        <label class="switch master" title="Enable or disable M365 Lite">
-          <input id="opt-enabled" type="checkbox" />
-          <span class="slider"></span>
-        </label>
+        <div class="master-wrap" title="Toggle Lite Mode / Full UI (⌥⇧M)">
+          <span id="master-mode-label" class="master-label">Lite</span>
+          <label class="switch master">
+            <input id="opt-enabled" type="checkbox" aria-label="Lite Mode" />
+            <span class="slider"></span>
+          </label>
+        </div>
       </div>
     </header>
 
@@ -71,6 +74,11 @@
         </button>
       </section>
 
+      <div id="lite-paused-note" class="paused-banner hidden">
+        Lite Mode is paused (Full UI) — toggle any option or <strong>Lite</strong> to resume.
+      </div>
+
+      <div id="lite-controls" class="lite-controls">
       <div class="group-label">Workspace Layout</div>
       <section class="card">
         <div class="row">
@@ -128,7 +136,7 @@
           </label>
         </div>
 
-        <div class="slider-row">
+        <div id="row-sidebarWidth" class="slider-row">
           <div class="slider-head">
             <span class="label">Sidebar Width</span>
             <span id="sidebar-width-val" class="mono">272px</span>
@@ -179,12 +187,17 @@
           </label>
         </div>
 
+      </section>
+      </div>
+
+      <div class="group-label">On-Page Controls</div>
+      <section class="card">
         <div class="row">
           <div class="row-copy">
             <div class="label-line">
               <span class="label">Floating Quick Pill</span>
             </div>
-            <div class="desc">Show bottom-left quick menu on page</div>
+            <div class="desc">Always-available bottom-left quick menu</div>
           </div>
           <label class="switch">
             <input id="opt-showFloatingPill" type="checkbox" />

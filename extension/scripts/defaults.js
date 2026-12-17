@@ -12,6 +12,22 @@
     sidebarWidth: 272,
   });
 
+  const LITE_SUB_KEYS = Object.freeze([
+    'hideAppBar',
+    'hideTopBar',
+    'hideRibbon',
+    'hideSidebar',
+    'compactMode',
+    'hideClutter',
+    'privacyBlur',
+  ]);
+
+  const LITE_PRESET_DEFAULTS = Object.freeze({
+    hideAppBar: true,
+    compactMode: true,
+    hideClutter: true,
+  });
+
   const M365_LITE_STORAGE_KEY = 'm365LiteSettings';
 
   const M365_LITE_SHORTCUTS = Object.freeze([
@@ -225,8 +241,56 @@
     };
   }
 
+  function getApplicableLiteSubKeys(appType) {
+    if (appType === 'teams') {
+      return LITE_SUB_KEYS.filter((k) => k !== 'hideRibbon');
+    }
+    return LITE_SUB_KEYS;
+  }
+
+  function hasAnyLiteSubEnabled(settings, appType = null) {
+    const keys = getApplicableLiteSubKeys(appType);
+    return keys.some((k) => Boolean(settings[k]));
+  }
+
+  function applyLiteToggle(current, key, { nextVal = undefined, appType = null } = {}) {
+    const cur = normalizeSettings(current);
+
+    if (key === 'enabled') {
+      const target = nextVal !== undefined ? Boolean(nextVal) : !cur.enabled;
+      if (!target) {
+        return normalizeSettings({ ...cur, enabled: false });
+      }
+      const patch = { ...cur, enabled: true };
+      if (!hasAnyLiteSubEnabled(patch, appType)) {
+        Object.assign(patch, LITE_PRESET_DEFAULTS);
+      }
+      return normalizeSettings(patch);
+    }
+
+    if (!LITE_SUB_KEYS.includes(key)) {
+      const target = nextVal !== undefined ? Boolean(nextVal) : !cur[key];
+      return normalizeSettings({ ...cur, [key]: target });
+    }
+
+    // Sub-options only take effect while Lite Mode is enabled.
+    // While paused, clicking any sub-option resumes Lite Mode with that option ON.
+    if (!cur.enabled) {
+      return normalizeSettings({ ...cur, enabled: true, [key]: true });
+    }
+
+    const target = nextVal !== undefined ? Boolean(nextVal) : !cur[key];
+    const next = normalizeSettings({ ...cur, [key]: target });
+    if (!hasAnyLiteSubEnabled(next, appType)) {
+      next.enabled = false;
+    }
+    return next;
+  }
+
   globalThis.M365LiteConfig = {
     DEFAULTS: M365_LITE_DEFAULTS,
+    LITE_SUB_KEYS,
+    LITE_PRESET_DEFAULTS,
     STORAGE_KEY: M365_LITE_STORAGE_KEY,
     SHORTCUTS: M365_LITE_SHORTCUTS,
     PROACTIVE_STORAGE_KEY,
@@ -234,5 +298,7 @@
     LLM_PRESETS,
     normalizeSettings,
     normalizeProactiveConfig,
+    hasAnyLiteSubEnabled,
+    applyLiteToggle,
   };
 })();

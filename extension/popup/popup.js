@@ -1,5 +1,6 @@
 (() => {
-  const { DEFAULTS, STORAGE_KEY, SHORTCUTS, normalizeSettings } = globalThis.M365LiteConfig;
+  const { DEFAULTS, LITE_SUB_KEYS, STORAGE_KEY, SHORTCUTS, normalizeSettings, applyLiteToggle } =
+    globalThis.M365LiteConfig;
 
   const BOOL_KEYS = [
     'enabled',
@@ -50,7 +51,10 @@
   let current = normalizeSettings(DEFAULTS);
   let statusTimer = null;
 
-  const controlsEl = document.getElementById('controls');
+  const liteControlsEl = document.getElementById('lite-controls');
+  const pausedNoteEl = document.getElementById('lite-paused-note');
+  const masterLabelEl = document.getElementById('master-mode-label');
+  const sliderRowEl = document.getElementById('row-sidebarWidth');
   const widthInput = document.getElementById('opt-sidebarWidth');
   const widthVal = document.getElementById('sidebar-width-val');
   const statusEl = document.getElementById('status-msg');
@@ -66,17 +70,43 @@
   }
 
   function render() {
+    const isLiteOn = Boolean(current.enabled);
     BOOL_KEYS.forEach((key) => {
       const input = document.getElementById(`opt-${key}`);
-      if (input) input.checked = Boolean(current[key]);
+      if (!input) return;
+      const isSub = LITE_SUB_KEYS.includes(key);
+      const effectiveOn = isSub ? isLiteOn && Boolean(current[key]) : Boolean(current[key]);
+      const remembered = isSub && !isLiteOn && Boolean(current[key]);
+      input.checked = effectiveOn;
+      const row = input.closest('.row');
+      if (row) {
+        row.classList.toggle('is-remembered', remembered);
+        if (remembered) {
+          row.title = 'Remembered — restores when Lite Mode is ON (toggle to turn on now)';
+        } else if (isSub && !isLiteOn) {
+          row.title = 'Toggle to turn on Lite Mode with this option';
+        } else {
+          row.removeAttribute('title');
+        }
+      }
     });
+
     widthInput.value = String(current.sidebarWidth);
     widthVal.textContent = `${current.sidebarWidth}px`;
-    controlsEl.classList.toggle('is-disabled', !current.enabled);
+    const sliderDisabled = !isLiteOn || Boolean(current.hideSidebar);
+    widthInput.disabled = sliderDisabled;
+    if (sliderRowEl) sliderRowEl.classList.toggle('is-disabled', sliderDisabled);
+
+    if (liteControlsEl) liteControlsEl.classList.toggle('is-paused', !isLiteOn);
+    if (pausedNoteEl) pausedNoteEl.classList.toggle('hidden', isLiteOn);
+    if (masterLabelEl) {
+      masterLabelEl.textContent = isLiteOn ? 'Lite' : 'Full';
+      masterLabelEl.classList.toggle('is-full', !isLiteOn);
+    }
   }
 
-  function save(patch) {
-    current = normalizeSettings(Object.assign({}, current, patch));
+  function save(nextSettings) {
+    current = normalizeSettings(nextSettings);
     render();
     chrome.storage.sync.set({ [STORAGE_KEY]: current });
   }
@@ -96,14 +126,23 @@
     const input = document.getElementById(`opt-${key}`);
     if (!input) return;
     input.addEventListener('change', () => {
-      save({ [key]: input.checked });
+      const wasEnabled = Boolean(current.enabled);
+      const next = applyLiteToggle(current, key, { nextVal: input.checked });
+      save(next);
+      if (key === 'enabled') {
+        setStatus(next.enabled ? 'Lite Mode enabled' : 'Full UI Mode (options remembered)');
+      } else if (!wasEnabled && next.enabled) {
+        setStatus('Lite Mode resumed');
+      } else if (wasEnabled && !next.enabled) {
+        setStatus('All options off — switched to Full UI');
+      }
     });
   });
 
   widthInput.addEventListener('input', () => {
     const value = Number(widthInput.value);
     widthVal.textContent = `${value}px`;
-    save({ sidebarWidth: value });
+    save({ ...current, sidebarWidth: value });
   });
 
   document.getElementById('btn-open-inbox').addEventListener('click', async () => {
