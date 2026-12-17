@@ -72,11 +72,14 @@ function parseModelSpec(modelStr) {
   return { cli: 'auto', subModel: '' };
 }
 
+const TEXT_ONLY_GUARD =
+  '[RUNTIME CONSTRAINT]\nYou are serving a stateless text-completion request. ALL tools, MCP servers, shell commands, web browsing, and file access are DISABLED in this mode. NEVER call or invoke any tool/function. Answer directly with plain text or the requested JSON using ONLY the information provided in this prompt.';
+
 function formatMessagesAsPrompt(messages) {
   if (!Array.isArray(messages) || messages.length === 0) {
     throw new Error('messages array is required');
   }
-  const sections = [];
+  const sections = [TEXT_ONLY_GUARD];
   for (const m of messages) {
     const role = String(m.role || 'user').toUpperCase();
     const content =
@@ -144,9 +147,12 @@ function execBinary(binPath, args, { stdinText = '', timeoutMs = 60_000 } = {}) 
   });
 }
 
-function detectCliSoftFailure(cliName, text) {
+function detectCliSoftFailure(cliName, text, stderr = '') {
   const s = String(text || '').trim();
-  if (!s) return `${cliName} returned empty output`;
+  if (!s) {
+    const errHint = String(stderr || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+    return errHint ? `${cliName} returned empty output (${errHint})` : `${cliName} returned empty output`;
+  }
   const lower = s.toLowerCase();
   if (
     lower.includes("you've hit your 5-hour limit") ||
@@ -162,18 +168,33 @@ function detectCliSoftFailure(cliName, text) {
 
 async function invokeSingleCli(chosen, binPath, subModel, prompt, timeoutMs) {
   let content = '';
+  let stderr = '';
 
   if (chosen === 'claude') {
     const args = ['-p', '--output-format', 'text', '--no-session-persistence', '--tools', ''];
     if (subModel) args.push('--model', subModel);
     const res = await execBinary(binPath, args, { stdinText: prompt, timeoutMs });
     content = res.stdout;
+    stderr = res.stderr;
   } else if (chosen === 'agy') {
-    const args = ['--output-format', 'text', '--disable-slash-commands'];
-    if (subModel) args.push('--model', subModel);
-    args.push(`--print=${prompt}`);
-    const res = await execBinary(binPath, args, { timeoutMs });
+    const runAgy = async (p) => {
+      const args = ['--output-format', 'text', '--disable-slash-commands'];
+      if (subModel) args.push('--model', subModel);
+      args.push(`--print=${p}`);
+      return execBinary(binPath, args, { timeoutMs });
+    };
+    let res = await runAgy(prompt);
     content = res.stdout;
+    stderr = res.stderr;
+    // If agy attempted a tool/MCP call and headless mode auto-denied it with empty stdout, retry once explicitly text-only
+    if (!content && /permission|auto-denied|no output produced/i.test(stderr)) {
+      const retryPrompt =
+        '[CRITICAL RETRY] Your previous response was blocked because you tried to call a tool/MCP server in headless mode. Tools are NOT available. Do NOT call any tool. Output your final text/JSON answer directly right now.\n\n' +
+        prompt;
+      res = await runAgy(retryPrompt);
+      content = res.stdout;
+      stderr = res.stderr;
+    }
   } else if (chosen === 'codex') {
     const outFile = path.join(
       os.tmpdir(),
@@ -191,6 +212,7 @@ async function invokeSingleCli(chosen, binPath, subModel, prompt, timeoutMs) {
     args.push('-');
     try {
       const res = await execBinary(binPath, args, { stdinText: prompt, timeoutMs });
+      stderr = res.stderr;
       if (fs.existsSync(outFile)) {
         content = fs.readFileSync(outFile, 'utf8').trim();
       }
@@ -202,7 +224,7 @@ async function invokeSingleCli(chosen, binPath, subModel, prompt, timeoutMs) {
     throw new Error(`Unsupported CLI: ${chosen}`);
   }
 
-  const softErr = detectCliSoftFailure(chosen, content);
+  const softErr = detectCliSoftFailure(chosen, content, stderr);
   if (softErr) {
     throw new Error(softErr);
   }
