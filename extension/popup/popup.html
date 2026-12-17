@@ -71,10 +71,13 @@
         </button>
       </section>
 
+      <div class="group-label">Workspace Layout</div>
       <section class="card">
         <div class="row">
-          <div>
-            <div class="label">Hide App Rail</div>
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Hide App Rail</span>
+            </div>
             <div class="desc">Hide far-left Teams / Outlook app bar</div>
           </div>
           <label class="switch">
@@ -84,9 +87,12 @@
         </div>
 
         <div class="row">
-          <div>
-            <div class="label">Hide Top Bar</div>
-            <div class="desc">Clean mode without search header (⌥⇧T)</div>
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Hide Top Bar</span>
+              <kbd class="kbd-inline">⌥⇧T</kbd>
+            </div>
+            <div class="desc">Clean header without search bar</div>
           </div>
           <label class="switch">
             <input id="opt-hideTopBar" type="checkbox" />
@@ -95,9 +101,12 @@
         </div>
 
         <div class="row">
-          <div>
-            <div class="label">Hide Outlook Ribbon</div>
-            <div class="desc">Hide top command toolbar in Outlook (⌥⇧R)</div>
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Hide Outlook Ribbon</span>
+              <kbd class="kbd-inline">⌥⇧R</kbd>
+            </div>
+            <div class="desc">Hide top command toolbar in Outlook</div>
           </div>
           <label class="switch">
             <input id="opt-hideRibbon" type="checkbox" />
@@ -106,56 +115,15 @@
         </div>
 
         <div class="row">
-          <div>
-            <div class="label">Focus Mode</div>
-            <div class="desc">Hide chat list / folder pane (⌥⇧S)</div>
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Focus Mode</span>
+              <kbd class="kbd-inline">⌥⇧S</kbd>
+            </div>
+            <div class="desc">Hide chat list &amp; folder pane</div>
           </div>
           <label class="switch">
             <input id="opt-hideSidebar" type="checkbox" />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="row">
-          <div>
-            <div class="label">Compact Density</div>
-            <div class="desc">Tighter spacing for chats, mail &amp; lists</div>
-          </div>
-          <label class="switch">
-            <input id="opt-compactMode" type="checkbox" />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="row">
-          <div>
-            <div class="label">Hide Clutter</div>
-            <div class="desc">Hide Discover, Copilot &amp; promo banners</div>
-          </div>
-          <label class="switch">
-            <input id="opt-hideClutter" type="checkbox" />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="row">
-          <div>
-            <div class="label">Privacy Blur</div>
-            <div class="desc">Blur chats, mail &amp; events until hover (⌥⇧B)</div>
-          </div>
-          <label class="switch">
-            <input id="opt-privacyBlur" type="checkbox" />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div class="row">
-          <div>
-            <div class="label">Floating Quick Pill</div>
-            <div class="desc">Show bottom-left quick menu on page</div>
-          </div>
-          <label class="switch">
-            <input id="opt-showFloatingPill" type="checkbox" />
             <span class="slider"></span>
           </label>
         </div>
@@ -166,6 +134,62 @@
             <span id="sidebar-width-val" class="mono">272px</span>
           </div>
           <input id="opt-sidebarWidth" type="range" min="200" max="380" step="4" value="272" />
+        </div>
+      </section>
+
+      <div class="group-label">Comfort &amp; Privacy</div>
+      <section class="card">
+        <div class="row">
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Compact Density</span>
+            </div>
+            <div class="desc">Tighter spacing for chats, mail &amp; lists</div>
+          </div>
+          <label class="switch">
+            <input id="opt-compactMode" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Hide Clutter</span>
+            </div>
+            <div class="desc">Hide Discover, Copilot &amp; promo banners</div>
+          </div>
+          <label class="switch">
+            <input id="opt-hideClutter" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Privacy Blur</span>
+              <kbd class="kbd-inline">⌥⇧B</kbd>
+            </div>
+            <div class="desc">Blur chats, mail &amp; events until hover</div>
+          </div>
+          <label class="switch">
+            <input id="opt-privacyBlur" type="checkbox" />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <div class="row-copy">
+            <div class="label-line">
+              <span class="label">Floating Quick Pill</span>
+            </div>
+            <div class="desc">Show bottom-left quick menu on page</div>
+          </div>
+          <label class="switch">
+            <input id="opt-showFloatingPill" type="checkbox" />
+            <span class="slider"></span>
+          </label>
         </div>
       </section>
 

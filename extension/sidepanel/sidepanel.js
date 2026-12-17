@@ -36,6 +36,8 @@
   let readingFullContext = false;
   let openCardNoteIds = new Set();
   let openCardDraftIds = new Set();
+  let inboxSearchQuery = '';
+  let openMoreMenuId = null;
   const THEME_STORAGE_KEY = 'm365_lite_theme';
 
   function applyTheme(theme) {
@@ -298,8 +300,8 @@
     const sel = document.getElementById('cfg-relay-brand');
     const labels = {
       auto: 'Auto (best installed)',
-      claude: 'Claude Code (claude)',
-      codex: 'OpenAI Codex (codex)',
+      claude: 'Claude (claude)',
+      codex: 'Codex (codex)',
       agy: 'Antigravity (agy)',
     };
     for (const opt of sel.options) {
@@ -378,7 +380,7 @@
     }
 
     srvBadge.className = `chip ${res.running ? 'on' : 'off'}`;
-    srvBadge.textContent = res.running ? '● Running' : '○ Stopped';
+    srvBadge.textContent = res.running ? 'Running' : 'Stopped';
 
     helperBadge.className = `chip ${res.nativeHostAvailable ? 'on' : 'off'}`;
     helperBadge.textContent = res.nativeHostAvailable ? 'Helper OK' : 'Helper Needed';
@@ -445,8 +447,8 @@
     }
 
     if (s.provider && s.provider !== 'none') {
-      const label = s.provider === 'relay' ? `Relay:${s.model || 'auto'}` : s.model || s.provider;
-      chipLlm.textContent = label.slice(0, 22);
+      const label = s.provider === 'relay' ? (s.model || 'auto') : s.model || s.provider;
+      chipLlm.textContent = label.slice(0, 18);
       chipLlm.title = `LLM: ${s.provider} (${s.model || 'default'})`;
     } else {
       chipLlm.textContent = 'Rules Only';
@@ -670,6 +672,10 @@
       ? `Item Notes (${activeNotes.length})`
       : `General Notes (${activeNotes.length})`;
 
+    const noteFormEl = document.getElementById('chat-note-form');
+    const isSlimNotes = !focusedItem && activeNotes.length === 0 && noteFormEl.classList.contains('hidden');
+    focusCard.classList.toggle('slim', isSlimNotes);
+
     const notesListEl = document.getElementById('chat-notes-list');
     notesListEl.innerHTML = '';
     notesListEl.classList.toggle('hidden', activeNotes.length === 0);
@@ -720,18 +726,51 @@
     box.innerHTML = '';
     const messages = Array.isArray(thread.messages) ? thread.messages : [];
 
+    chipsEl.classList.toggle('hidden', messages.length === 0);
+
     if (messages.length === 0) {
       const hasLlm = state.config?.llm?.provider && state.config.llm.provider !== 'none';
-      const welcome = document.createElement('div');
-      welcome.className = 'chat-bubble assistant';
+      const starterWrap = document.createElement('div');
+      starterWrap.className = 'chat-empty-starter';
+
+      const lead = document.createElement('div');
+      lead.className = 'chat-empty-lead';
       if (!hasLlm) {
-        welcome.textContent = 'ตั้งค่า LLM Provider หรือ Local Relay CLI ใน ⚙ Settings ก่อน เพื่อเริ่มคุยกับ Agent ในช่องแชทนี้ครับ';
+        lead.innerHTML = '<strong>Configure AI to start chatting</strong>เลือก LLM Provider หรือ Local Relay CLI ใน Settings ก่อนเริ่มใช้งานครับ';
       } else if (focusedItem) {
-        welcome.textContent = `กำลังคุยเรื่อง "${focusedItem.title}" (${focusedItem.source === 'teams' ? 'Teams' : 'Outlook'}) — ถามสรุป ร่างคำตอบ หรือกด 📄 Read Full เพื่อดึงเนื้อหาเต็มมาวิเคราะห์ได้เลยครับ`;
+        lead.innerHTML = `<strong>${escapeHtml(focusedItem.title)}</strong>เลือกคำสั่งด้านล่าง หรือกด Read Full เพื่อวิเคราะห์เนื้อหาเต็ม`;
       } else {
-        welcome.textContent = 'สวัสดีครับ! ถามสรุปแชท/เมล/ประชุมวันนี้ หรือเลือกเมล/แชทจากเมนูด้านบนเพื่อเปิดห้องคุยเฉพาะเรื่องได้เลยครับ';
+        lead.innerHTML = '<strong>Ask your M365 Assistant</strong>ถามสรุปงานด่วน ประชุมวันนี้ หรือเลือกแชท/เมลด้านบน';
       }
-      box.appendChild(welcome);
+      starterWrap.appendChild(lead);
+
+      if (hasLlm) {
+        const grid = document.createElement('div');
+        grid.className = 'chat-starter-grid';
+        const starters = focusedItem
+          ? [
+              { title: 'สรุปประเด็นสำคัญ', sub: 'แยกใจความและสิ่งที่อีกฝ่ายขอ', prompt: 'สรุปประเด็นสำคัญและสิ่งที่อีกฝ่ายต้องการจากรายการนี้ให้หน่อย' },
+              { title: 'ร่างคำตอบสุภาพ', sub: 'พร้อมกด Insert Draft ทันที', prompt: 'ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย' },
+              { title: 'ขอรายละเอียดเพิ่ม', sub: 'ตอบรับทราบและถามจุดที่ขาด', prompt: 'ช่วยร่างคำตอบรับทราบและขอรายละเอียดเพิ่มเติมหน่อย' },
+              { title: 'Action & เดดไลน์', sub: 'ลิสต์งานที่ต้องทำต่อ', prompt: 'แยก action items และกำหนดเวลาจากรายการนี้ให้หน่อย' },
+            ]
+          : [
+              { title: 'สรุปเรื่องด่วนวันนี้', sub: 'เรียงลำดับ P0 / P1 ที่ต้องรีบจัดการ', prompt: 'สรุปเรื่องด่วนและงานที่ต้องทำวันนี้ให้หน่อย' },
+              { title: 'รายการที่ยังไม่ตอบ', sub: 'เช็กแชทและเมลที่ค้างติดตาม', prompt: 'มีรายการไหนที่ยังไม่ได้ตอบและควรรีบติดตามบ้าง' },
+              { title: 'เตรียมตัวก่อนประชุม', sub: 'เช็กตารางวันนี้และบริบทที่เกี่ยวข้อง', prompt: 'สรุปตารางประชุมวันนี้และสิ่งที่ต้องเตรียม' },
+              { title: 'ช่วยร่างคำตอบ', sub: 'สร้างข้อความตอบกลับอย่างกระชับ', prompt: 'ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย' },
+            ];
+        for (const s of starters) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'starter-card';
+          btn.innerHTML = `<span class="starter-title">${escapeHtml(s.title)}</span><span class="starter-sub">${escapeHtml(s.sub)}</span>`;
+          btn.addEventListener('click', () => sendChatMessage(s.prompt));
+          grid.appendChild(btn);
+        }
+        starterWrap.appendChild(grid);
+      }
+      box.appendChild(starterWrap);
       return;
     }
 
@@ -963,37 +1002,34 @@
     const statusBadge = document.getElementById('digest-ai-status');
 
     if (isGenerating) {
-      statusBadge.classList.remove('hidden');
-      statusBadge.textContent = '⏳ Generating';
-      statusBadge.className = 'badge src';
+      statusBadge.className = 'digest-status';
+      statusBadge.textContent = 'Generating in background...';
       genBtn.disabled = true;
       genBtn.className = 'btn ghost small';
-      genBtn.textContent = 'Generating...';
+      genBtn.textContent = 'Working...';
       genBtn.title = 'Generating Executive Briefing in background';
     } else if (d.aiSummary && d.aiSummary.summary) {
       genBtn.disabled = false;
       if (d.aiSummaryUpToDate) {
-        statusBadge.classList.remove('hidden');
-        statusBadge.textContent = '✓ Up to date';
-        statusBadge.className = 'badge ctx';
+        statusBadge.className = 'digest-status is-fresh';
+        statusBadge.textContent = 'Up to date';
         genBtn.className = 'btn ghost small';
-        genBtn.textContent = '↻ Regenerate';
+        genBtn.textContent = 'Refresh';
         genBtn.dataset.force = '1';
-        genBtn.title = 'No new changes — click to force regenerate anyway';
+        genBtn.title = 'No new changes — click to force regenerate';
       } else {
-        statusBadge.classList.remove('hidden');
-        statusBadge.textContent = '● New updates';
-        statusBadge.className = 'badge warn';
+        statusBadge.className = 'digest-status is-stale';
+        statusBadge.textContent = 'New updates available';
         genBtn.className = 'btn primary small';
-        genBtn.textContent = '✦ Update Summary';
+        genBtn.textContent = '✦ Update';
         genBtn.dataset.force = '0';
         genBtn.title = 'New messages/meetings detected — click to refresh summary';
       }
     } else {
       genBtn.disabled = false;
-      statusBadge.classList.add('hidden');
+      statusBadge.className = 'digest-status hidden';
       genBtn.className = 'btn primary small';
-      genBtn.textContent = '✦ AI Summary';
+      genBtn.textContent = '✦ Summary';
       genBtn.dataset.force = '0';
       genBtn.title = 'Generate AI Executive Summary';
     }
@@ -1081,16 +1117,20 @@
       });
       meetingsList.appendChild(emptyWrap);
     } else {
+      const nowMs = Date.now();
       for (const m of meetings) {
+        const isPast = Number.isFinite(Number(m.endMs)) && Number(m.endMs) > 0 && Number(m.endMs) < nowMs;
+        const startLabel = (m.timeLabel || '').split(/[–-]/)[0]?.trim() || (m.allDay ? 'All day' : '—');
         const row = document.createElement('div');
-        row.className = 'digest-row';
+        row.className = `digest-row${isPast ? ' is-past' : ''}`;
         row.innerHTML = `
+          <div class="digest-cal-time">${escapeHtml(startLabel)}</div>
           <div class="digest-row-main">
             <div class="digest-row-title">${escapeHtml(m.title)}</div>
-            <div class="digest-row-sub">${escapeHtml(m.timeLabel || m.rawDetails || '')}</div>
+            <div class="digest-row-sub">${escapeHtml(m.timeLabel || '')}${isPast ? ' · Ended' : ''}</div>
           </div>
           <div class="digest-row-actions">
-            <button class="btn ghost small" data-act="prep" type="button" title="Prepare for this meeting with Agent">Prep</button>
+            <button class="btn ghost xs" data-act="prep" type="button" title="Prepare for this meeting with Agent">Prep</button>
           </div>
         `;
         row.querySelector('[data-act="prep"]').addEventListener('click', () => {
@@ -1167,6 +1207,14 @@
       filtered = items;
     }
 
+    const q = inboxSearchQuery.trim().toLowerCase();
+    if (q) {
+      filtered = filtered.filter((i) => {
+        const hay = `${i.title || ''} ${i.sender || ''} ${i.summary || ''} ${i.preview || ''} ${i.reason || ''}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+
     return filtered.sort((a, b) => {
       if (currentFilter === 'active' || currentFilter === 'followups') {
         const diff = (rank[b.priority] || 0) - (rank[a.priority] || 0);
@@ -1186,7 +1234,7 @@
     const isInbox = currentMode === 'inbox';
     const isDigest = currentMode === 'digest';
     const isChat = currentMode === 'chat';
-    document.getElementById('filter-tabs').classList.toggle('hidden', !isInbox);
+    document.getElementById('inbox-controls').classList.toggle('hidden', !isInbox);
     digestPanelEl.classList.toggle('hidden', !isDigest);
     chatPanelEl.classList.toggle('hidden', !isChat);
     itemListEl.classList.toggle('hidden', !isInbox);
@@ -1232,26 +1280,33 @@
       const itemThread = chatThreads.find((t) => t.id === `item:${item.id}`);
       const threadMsgCount = Array.isArray(itemThread?.messages) ? itemThread.messages.length : 0;
       const noteFormOpen = openCardNoteIds.has(item.id);
-      const hasDraftText = Boolean((item.suggestedReply || '').trim());
-      const draftOpen = hasDraftText || openCardDraftIds.has(item.id);
+      const draftText = (item.suggestedReply || '').trim();
+      const hasDraftText = Boolean(draftText);
+      const draftEditorOpen = openCardDraftIds.has(item.id);
+      const moreOpen = openMoreMenuId === item.id;
+      const sourceLabel = item.source === 'teams' ? 'Teams' : 'Outlook';
+      const bylineParts = [];
+      if (item.sender && item.sender !== item.title) bylineParts.push(item.sender);
+      if (item.reason) bylineParts.push(item.reason);
 
       card.innerHTML = `
         <div class="card-meta">
           <div class="badges">
             <span class="badge ${pClass}">${escapeHtml(item.priority)}</span>
-            <span class="badge src">${item.source === 'teams' ? 'Teams' : 'Outlook'}</span>
+            <span class="meta-src">${sourceLabel}</span>
             ${item.isVip ? '<span class="badge vip">VIP</span>' : ''}
-            ${item.mentioned ? '<span class="badge p0">@mention</span>' : ''}
             ${item.followUpDue ? `<span class="badge warn">${escapeHtml(String(item.followUpOverdueHours))}h due</span>` : ''}
             ${item.missedDuringMeeting ? '<span class="badge meeting">In Meeting</span>' : ''}
-            ${item.fullContext ? '<span class="badge ctx">Full</span>' : ''}
             ${threadMsgCount > 0 ? `<span class="badge src">${threadMsgCount} chat</span>` : ''}
           </div>
           <span class="time">${escapeHtml(formatRelativeTime(item.updatedAt))}${escapeHtml(snoozeInfo)}</span>
         </div>
-        <div class="card-title">${escapeHtml(item.title)}</div>
-        ${item.source === 'outlook' && item.sender ? `<div class="card-sender">From: ${escapeHtml(item.sender)}</div>` : ''}
-        ${item.reason ? `<div class="card-reason">${escapeHtml(item.reason)}</div>` : ''}
+        <div>
+          <button class="card-title-btn" data-act="open" type="button" title="Open in ${sourceLabel}">
+            ${escapeHtml(item.title)}<span class="card-title-ext" aria-hidden="true">↗</span>
+          </button>
+        </div>
+        ${bylineParts.length > 0 ? `<div class="card-byline">${escapeHtml(bylineParts.join(' · '))}</div>` : ''}
         <div class="card-summary">${escapeHtml(item.summary || item.preview)}</div>
         ${
           itemNotes.length > 0 || noteFormOpen
@@ -1270,13 +1325,26 @@
             : ''
         }
         ${
-          draftOpen
+          hasDraftText && !draftEditorOpen
+            ? `<div class="draft-preview-bar">
+                <div class="draft-preview-copy" title="${escapeHtml(draftText)}">
+                  <strong>Draft:</strong>${escapeHtml(draftText)}
+                </div>
+                <div class="draft-preview-acts">
+                  <button class="btn primary xs" data-act="insert-preview" type="button">Insert</button>
+                  <button class="btn ghost xs" data-act="toggle-draft" type="button">Edit</button>
+                </div>
+              </div>`
+            : ''
+        }
+        ${
+          draftEditorOpen
             ? `<div class="draft-box">
                 <div class="draft-label">
                   <span>Draft Reply · never auto-sent</span>
                   <div class="draft-label-actions">
                     ${hasLlm ? `<button class="link-btn" data-act="regen" type="button">✦ AI Draft</button>` : ''}
-                    ${!hasDraftText ? `<button class="link-btn" data-act="close-draft" type="button">Hide</button>` : ''}
+                    <button class="link-btn" data-act="close-draft" type="button">Collapse</button>
                   </div>
                 </div>
                 <textarea class="draft-input" rows="2" placeholder="${
@@ -1298,42 +1366,87 @@
             : ''
         }
         <div class="card-actions">
-          ${
-            !draftOpen
-              ? `<button class="btn primary small" data-act="${hasLlm ? 'quick-draft' : 'toggle-draft'}" type="button">${hasLlm ? '✦ Draft' : 'Reply'}</button>
-                 ${hasLlm ? '<button class="btn ghost small" data-act="toggle-draft" type="button">Reply</button>' : ''}`
-              : ''
-          }
-          <button class="btn small" data-act="ask" type="button">Ask</button>
-          <button class="btn ghost small" data-act="open" type="button">Open</button>
-          <button class="btn ghost small" data-act="note" type="button">Note</button>
-          ${
-            item.status !== 'done'
-              ? `<button class="btn ghost small" data-act="snooze" type="button">1h</button>
-                 <button class="btn ghost small" data-act="done" type="button">Done</button>`
-              : `<button class="btn ghost small" data-act="reopen" type="button">Reopen</button>`
-          }
-          <button class="btn ghost small danger" data-act="mute" type="button">Mute</button>
+          <div class="card-actions-left">
+            ${
+              !draftEditorOpen && !hasDraftText
+                ? `<button class="btn primary small" data-act="${hasLlm ? 'quick-draft' : 'toggle-draft'}" type="button">${hasLlm ? '✦ Draft' : 'Reply'}</button>`
+                : ''
+            }
+            <button class="btn small" data-act="ask" type="button">Ask AI</button>
+          </div>
+          <div class="card-actions-right">
+            ${
+              item.status !== 'done'
+                ? `<button class="icon-btn sm ghost" data-act="snooze" type="button" title="Snooze 1 hour" aria-label="Snooze 1 hour">
+                     <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                   </button>
+                   <button class="icon-btn sm ghost" data-act="done" type="button" title="Mark as done" aria-label="Mark done">
+                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                   </button>`
+                : `<button class="btn ghost xs" data-act="reopen" type="button">Reopen</button>`
+            }
+            <div class="card-more-wrap">
+              <button class="icon-btn sm ghost" data-act="more" type="button" title="More actions" aria-label="More actions" aria-expanded="${moreOpen ? 'true' : 'false'}">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>
+              </button>
+              ${
+                moreOpen
+                  ? `<div class="card-more-menu" role="menu">
+                      <button class="menu-item" data-act="open-menu" type="button">Open in ${sourceLabel} ↗</button>
+                      <button class="menu-item" data-act="toggle-draft" type="button">${hasDraftText ? 'Edit draft' : 'Write reply'}</button>
+                      <button class="menu-item" data-act="note" type="button">${noteFormOpen ? 'Hide note form' : 'Add note'}</button>
+                      <button class="menu-item danger" data-act="mute" type="button">Mute sender / room</button>
+                    </div>`
+                  : ''
+              }
+            </div>
+          </div>
         </div>
       `;
 
       const draftEl = card.querySelector('.draft-input');
 
-      const toggleDraftBtn = card.querySelector('[data-act="toggle-draft"]');
-      if (toggleDraftBtn) {
-        toggleDraftBtn.addEventListener('click', () => {
+      const openHandler = async () => {
+        openMoreMenuId = null;
+        const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
+        if (!res.ok) showToast(res.error || 'Could not open item');
+      };
+      card.querySelectorAll('[data-act="open"], [data-act="open-menu"]').forEach((btn) => {
+        btn.addEventListener('click', openHandler);
+      });
+
+      const moreBtn = card.querySelector('[data-act="more"]');
+      if (moreBtn) {
+        moreBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openMoreMenuId = openMoreMenuId === item.id ? null : item.id;
+          renderInbox();
+        });
+      }
+
+      card.querySelectorAll('[data-act="toggle-draft"]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          openMoreMenuId = null;
           openCardDraftIds.add(item.id);
           renderInbox();
           const ta = itemListEl.querySelector(`article[data-id="${CSS.escape(item.id)}"] .draft-input`);
           if (ta) ta.focus();
         });
-      }
+      });
 
       const closeDraftBtn = card.querySelector('[data-act="close-draft"]');
       if (closeDraftBtn) {
         closeDraftBtn.addEventListener('click', () => {
           openCardDraftIds.delete(item.id);
           renderInbox();
+        });
+      }
+
+      const insertPreviewBtn = card.querySelector('[data-act="insert-preview"]');
+      if (insertPreviewBtn) {
+        insertPreviewBtn.addEventListener('click', async () => {
+          const res = await sendBg({ type: 'M365_INSERT_DRAFT', id: item.id, text: draftText });
+          showToast(res.ok ? res.note || 'Draft inserted' : res.error || 'Insert failed');
         });
       }
 
@@ -1356,11 +1469,6 @@
         });
       }
 
-      card.querySelector('[data-act="open"]').addEventListener('click', async () => {
-        const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
-        if (!res.ok) showToast(res.error || 'Could not open item');
-      });
-
       card.querySelector('[data-act="ask"]').addEventListener('click', async () => {
         const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId: item.id });
         if (res && res.ok && res.thread) {
@@ -1372,16 +1480,20 @@
         document.getElementById('chat-input').focus();
       });
 
-      card.querySelector('[data-act="note"]').addEventListener('click', () => {
-        if (openCardNoteIds.has(item.id)) {
-          openCardNoteIds.delete(item.id);
-        } else {
-          openCardNoteIds.add(item.id);
-        }
-        renderInbox();
-        const inp = itemListEl.querySelector(`article[data-id="${CSS.escape(item.id)}"] [data-card-note-form] input`);
-        if (inp) inp.focus();
-      });
+      const noteBtn = card.querySelector('[data-act="note"]');
+      if (noteBtn) {
+        noteBtn.addEventListener('click', () => {
+          openMoreMenuId = null;
+          if (openCardNoteIds.has(item.id)) {
+            openCardNoteIds.delete(item.id);
+          } else {
+            openCardNoteIds.add(item.id);
+          }
+          renderInbox();
+          const inp = itemListEl.querySelector(`article[data-id="${CSS.escape(item.id)}"] [data-card-note-form] input`);
+          if (inp) inp.focus();
+        });
+      }
 
       card.querySelectorAll('[data-del-note]').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -1502,7 +1614,9 @@
         });
       }
 
-      card.querySelector('[data-act="mute"]').addEventListener('click', async () => {
+      const muteBtn = card.querySelector('[data-act="mute"]');
+      if (muteBtn) muteBtn.addEventListener('click', async () => {
+        openMoreMenuId = null;
         await sendBg({ type: 'M365_MUTE_ROOM', id: item.id });
         showToast(`Muted "${item.title}"`);
         await refresh();
@@ -1669,6 +1783,36 @@
     switchTab(btn.dataset.filter);
   });
 
+  const searchInputEl = document.getElementById('inbox-search');
+  const searchClearBtn = document.getElementById('btn-search-clear');
+  if (searchInputEl && searchClearBtn) {
+    searchInputEl.addEventListener('input', () => {
+      inboxSearchQuery = searchInputEl.value;
+      searchClearBtn.classList.toggle('hidden', !inboxSearchQuery);
+      renderInbox();
+    });
+    searchClearBtn.addEventListener('click', () => {
+      inboxSearchQuery = '';
+      searchInputEl.value = '';
+      searchClearBtn.classList.add('hidden');
+      renderInbox();
+      searchInputEl.focus();
+    });
+  }
+
+  document.querySelectorAll('[data-kpi-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchTab(btn.dataset.kpiFilter);
+    });
+  });
+
+  document.addEventListener('click', (e) => {
+    if (openMoreMenuId && !e.target.closest('.card-more-wrap')) {
+      openMoreMenuId = null;
+      renderInbox();
+    }
+  });
+
   document.getElementById('btn-theme')?.addEventListener('click', () => {
     const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
     applyTheme(next);
@@ -1822,7 +1966,9 @@
   document.getElementById('btn-chat-toggle-note').addEventListener('click', () => {
     const form = document.getElementById('chat-note-form');
     form.classList.toggle('hidden');
-    if (!form.classList.contains('hidden')) {
+    const fc = document.getElementById('chat-focus-card');
+    if (fc && !form.classList.contains('hidden')) {
+      fc.classList.remove('slim');
       document.getElementById('chat-note-input').focus();
     }
   });

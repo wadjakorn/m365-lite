@@ -11,14 +11,15 @@
       <div class="brand">
         <div class="logo" aria-hidden="true">M3</div>
         <div class="brand-meta">
-          <h1>Proactive Inbox</h1>
+          <div class="title-row">
+            <h1>Proactive Inbox</h1>
+            <span id="chip-llm" class="chip llm">Rules Only</span>
+          </div>
           <div class="live-chips">
             <span id="chip-teams" class="chip off" title="Open Teams Web tab to observe">Teams</span>
             <span id="chip-outlook" class="chip off" title="Open Outlook Web tab to observe">Outlook</span>
             <span id="chip-relay" class="chip off hidden" title="Local Relay WebSocket status">Relay</span>
-            <span id="chip-meeting" class="chip meeting hidden" title="Meeting-Aware Quiet Mode active">In Meeting</span>
-            <span id="chip-llm" class="chip llm">Rules Only</span>
-          </div>
+            <span id="chip-meeting" class="chip meeting hidden" title="Meeting-Aware Quiet Mode active">In Meeting</span>          </div>
         </div>
       </div>
       <div class="top-actions">
@@ -40,7 +41,7 @@
         <button id="btn-settings" class="icon-btn" type="button" title="Agent &amp; LLM Settings" aria-label="Settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
           </svg>
         </button>
       </div>
@@ -78,26 +79,37 @@
         </button>
       </nav>
 
-      <!-- Secondary Inbox Sub-Filters -->
-      <div class="subfilter-bar" id="filter-tabs" role="tablist" aria-label="Inbox filter">
-        <button class="sfilter active" data-filter="active" type="button">
-          All <span id="cnt-all" class="cnt">0</span>
-        </button>
-        <button class="sfilter" data-filter="P0" type="button">
-          Urgent <span id="cnt-p0" class="cnt p0">0</span>
-        </button>
-        <button class="sfilter" data-filter="P1" type="button">
-          Action <span id="cnt-p1" class="cnt">0</span>
-        </button>
-        <button class="sfilter" data-filter="followups" type="button">
-          Due <span id="cnt-followups" class="cnt warn">0</span>
-        </button>
-        <button class="sfilter" data-filter="snoozed" type="button">
-          Snoozed <span id="cnt-snoozed" class="cnt">0</span>
-        </button>
-        <button class="sfilter" data-filter="done" type="button">
-          Done <span id="cnt-done" class="cnt">0</span>
-        </button>
+      <!-- Inbox Controls: Single-row scrollable filter bar + instant search -->
+      <div id="inbox-controls" class="inbox-controls">
+        <div class="subfilter-bar" id="filter-tabs" role="tablist" aria-label="Inbox filter">
+          <button class="sfilter active" data-filter="active" type="button">
+            All <span id="cnt-all" class="cnt">0</span>
+          </button>
+          <button class="sfilter" data-filter="P0" type="button">
+            Urgent <span id="cnt-p0" class="cnt p0">0</span>
+          </button>
+          <button class="sfilter" data-filter="P1" type="button">
+            Action <span id="cnt-p1" class="cnt">0</span>
+          </button>
+          <button class="sfilter" data-filter="followups" type="button">
+            Due <span id="cnt-followups" class="cnt warn">0</span>
+          </button>
+          <button class="sfilter" data-filter="snoozed" type="button">
+            Snoozed <span id="cnt-snoozed" class="cnt">0</span>
+          </button>
+          <button class="sfilter" data-filter="done" type="button">
+            Done <span id="cnt-done" class="cnt">0</span>
+          </button>
+        </div>
+
+        <div class="search-wrap">
+          <svg class="search-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <input id="inbox-search" type="search" placeholder="Filter by sender, subject, or keyword..." autocomplete="off" />
+          <button id="btn-search-clear" class="search-clear hidden" type="button" aria-label="Clear filter">✕</button>
+        </div>
       </div>
 
       <div id="done-toolbar" class="subbar hidden">
@@ -109,9 +121,20 @@
       <section id="chat-panel" class="chat-panel hidden">
         <div class="chat-thread-bar">
           <select id="chat-context-select" class="chat-thread-select" title="Switch conversation or pick an email/Teams chat to discuss"></select>
-          <button id="btn-chat-new-thread" class="btn ghost small" type="button" title="Start a new topic thread">+ New</button>
-          <button id="btn-chat-clear" class="btn ghost small" type="button" title="Clear messages in this conversation">Clear</button>
-          <button id="btn-chat-delete-thread" class="btn ghost small danger hidden" type="button" title="Delete this conversation">✕</button>
+          <button id="btn-chat-new-thread" class="icon-btn sm" type="button" title="Start a new topic thread" aria-label="New thread">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" y1="5" x2="12" y2="19" />
+              <line x1="5" y1="12" x2="19" y2="12" />
+            </svg>
+          </button>
+          <button id="btn-chat-clear" class="icon-btn sm" type="button" title="Clear messages in this conversation" aria-label="Clear chat">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="3 6 5 6 21 6" />
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+              <path d="M10 11v6M14 11v6" />
+            </svg>
+          </button>
+          <button id="btn-chat-delete-thread" class="icon-btn sm danger hidden" type="button" title="Delete this conversation" aria-label="Delete thread">✕</button>
         </div>
 
         <div id="chat-focus-card" class="chat-focus-card">
@@ -119,7 +142,7 @@
             <div class="chat-focus-head">
               <div id="chat-focus-badges" class="badges"></div>
               <div class="chat-focus-actions">
-                <button id="btn-chat-open-item" class="btn ghost small" type="button" title="Open in Teams or Outlook tab">Open</button>
+                <button id="btn-chat-open-item" class="btn ghost small" type="button" title="Open in Teams or Outlook tab">Open ↗</button>
                 <button id="btn-chat-read-full" class="btn ghost small" type="button" title="Read full email body or recent Teams messages from open tab">Read Full</button>
               </div>
             </div>
@@ -165,19 +188,19 @@
       <!-- DIGEST PANEL -->
       <section id="digest-panel" class="digest-panel hidden">
         <div class="kpi-grid">
-          <div class="kpi-card p0">
+          <button class="kpi-card p0" data-kpi-filter="P0" type="button" title="View Urgent items in Inbox">
             <div id="kpi-p0" class="kpi-val">0</div>
             <div class="kpi-lbl">Urgent</div>
-          </div>
-          <div class="kpi-card p1">
+          </button>
+          <button class="kpi-card p1" data-kpi-filter="P1" type="button" title="View Action items in Inbox">
             <div id="kpi-p1" class="kpi-val">0</div>
             <div class="kpi-lbl">Action</div>
-          </div>
-          <div class="kpi-card warn">
+          </button>
+          <button class="kpi-card warn" data-kpi-filter="followups" type="button" title="View Due follow-ups in Inbox">
             <div id="kpi-overdue" class="kpi-val">0</div>
             <div class="kpi-lbl">Due</div>
-          </div>
-          <div class="kpi-card">
+          </button>
+          <div class="kpi-card static">
             <div id="kpi-meetings" class="kpi-val">0</div>
             <div class="kpi-lbl">Meetings</div>
           </div>
@@ -185,9 +208,9 @@
 
         <div class="panel digest-ai-box">
           <div class="digest-ai-head">
-            <div class="digest-row-actions">
+            <div class="digest-ai-title-wrap">
               <h3>Executive Briefing</h3>
-              <span id="digest-ai-status" class="badge ctx hidden">Up to date</span>
+              <span id="digest-ai-status" class="digest-status hidden">Up to date</span>
             </div>
             <button id="btn-gen-digest" class="btn primary small" type="button">✦ AI Summary</button>
           </div>
@@ -211,7 +234,7 @@
 
       <div id="empty-state" class="empty hidden">
         <div class="empty-icon" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
             <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
             <polyline points="22 4 12 14.01 9 11.01" />
           </svg>
@@ -235,249 +258,279 @@
       </div>
 
       <form id="settings-form" class="settings-form">
-        <section class="panel">
-          <h3>Local Relay Control</h3>
-          <p class="hint">
-            Reuse your <code>claude</code> / <code>codex</code> / <code>agy</code> CLI subscriptions (no API key needed) and connect MCP/CLI directly to your open Chrome tabs.
-          </p>
+        <details class="panel panel-acc" open>
+          <summary class="panel-acc-head">
+            <span>Local Relay Control</span>
+            <span class="panel-acc-sub">CLI &amp; MCP Bridge</span>
+          </summary>
+          <div class="panel-acc-body">
+            <p class="hint">
+              Reuse your <code>claude</code> / <code>codex</code> / <code>agy</code> CLI subscriptions (no API key needed) and connect MCP/CLI directly to your open Chrome tabs.
+            </p>
 
-          <div class="relay-status-box">
-            <div class="relay-status-row">
-              <span id="relay-srv-badge" class="chip off">Checking...</span>
-              <span id="relay-helper-badge" class="chip off">Helper</span>
-              <span id="relay-clis-text" class="hint"></span>
-            </div>
-            <div class="relay-btn-row">
-              <button id="btn-relay-start" class="btn primary small" type="button">Start</button>
-              <button id="btn-relay-stop" class="btn small" type="button">Stop</button>
-              <button id="btn-relay-restart" class="btn small" type="button">Restart</button>
-              <button id="btn-relay-logs" class="btn ghost small" type="button">Logs</button>
-            </div>
-            <label class="toggle-row compact">
-              <span>Auto-start Relay on login</span>
-              <input id="cfg-relay-autostart" type="checkbox" />
-            </label>
-          </div>
-
-          <div id="relay-setup-box" class="relay-setup-box hidden">
-            <div class="hint">
-              <strong>One-time setup for 1-click Start / Auto-Start:</strong> double-click
-              <code>installers/Install M365 Lite Relay.command</code> (macOS) or
-              <code>Install-M365-Lite-Relay.bat</code> (Windows), or run:
-            </div>
-            <div class="secret-row">
-              <input id="relay-setup-cmd" type="text" readonly />
-              <button id="btn-copy-setup-cmd" class="btn ghost small" type="button">Copy</button>
-            </div>
-          </div>
-
-          <pre id="relay-logs-box" class="relay-logs-box hidden"></pre>
-
-          <label class="toggle-row">
-            <span>Connect Extension WebSocket to Local Relay</span>
-            <input id="cfg-relay-enabled" type="checkbox" />
-          </label>
-          <label class="field">
-            <span>Relay WebSocket URL (localhost only)</span>
-            <input id="cfg-relay-url" type="url" placeholder="ws://127.0.0.1:3865/ws" />
-          </label>
-          <div class="test-row">
-            <button id="btn-probe-relay" class="btn ghost small" type="button">Refresh Status</button>
-            <button id="btn-use-relay-llm" class="btn ghost small" type="button">Use Relay CLI as LLM</button>
-            <span id="relay-probe-result" class="test-result"></span>
-          </div>
-        </section>
-
-        <section class="panel">
-          <h3>LLM Provider</h3>
-          <p class="hint">
-            API keys stay in local device storage (never synced). Choose "Rules Only" for 100% offline triage, or "Local Relay" for your CLI subscription.
-          </p>
-
-          <label class="field">
-            <span>Provider</span>
-            <select id="cfg-llm-provider">
-              <option value="none">Rules Only (Offline, No LLM)</option>
-              <option value="relay">Local Relay — AI CLI Subscription (claude / codex / agy)</option>
-              <option value="gemini">Google Gemini API</option>
-              <option value="openai">OpenAI API</option>
-              <option value="anthropic">Anthropic Claude API</option>
-              <option value="openrouter">OpenRouter API</option>
-              <option value="ollama">Ollama (Local)</option>
-              <option value="custom">Custom OpenAI-Compatible Endpoint</option>
-            </select>
-          </label>
-
-          <div id="llm-fields" class="llm-fields">
-            <div id="relay-model-picker" class="relay-model-picker hidden">
-              <div class="time-grid">
-                <label class="field">
-                  <span>Subscription Brand</span>
-                  <select id="cfg-relay-brand">
-                    <option value="auto">Auto (best installed)</option>
-                    <option value="claude">Claude Code (claude)</option>
-                    <option value="codex">OpenAI Codex (codex)</option>
-                    <option value="agy">Antigravity (agy)</option>
-                  </select>
-                </label>
-                <label class="field">
-                  <span>Model Preset</span>
-                  <select id="cfg-relay-model-preset"></select>
-                </label>
+            <div class="relay-status-box">
+              <div class="relay-status-row">
+                <span id="relay-srv-badge" class="chip off">Checking...</span>
+                <span id="relay-helper-badge" class="chip off">Helper</span>
+                <span id="relay-clis-text" class="hint"></span>
               </div>
-              <label id="relay-custom-model-wrap" class="field hidden">
-                <span>Custom CLI Model Name</span>
-                <input id="cfg-relay-custom-model" type="text" placeholder="e.g. claude-sonnet-4-6 or gpt-5.4-mini" />
+              <div class="relay-btn-row">
+                <button id="btn-relay-start" class="btn primary small" type="button">Start</button>
+                <button id="btn-relay-stop" class="btn small" type="button">Stop</button>
+                <button id="btn-relay-restart" class="btn small" type="button">Restart</button>
+                <button id="btn-relay-logs" class="btn ghost small" type="button">Logs</button>
+              </div>
+              <label class="toggle-row compact">
+                <span>Auto-start Relay on login</span>
+                <input id="cfg-relay-autostart" type="checkbox" />
               </label>
             </div>
 
-            <label id="llm-endpoint-wrap" class="field">
-              <span>Endpoint URL</span>
-              <input id="cfg-llm-endpoint" type="url" placeholder="https://..." />
-            </label>
-
-            <label id="llm-model-wrap" class="field">
-              <span>Model</span>
-              <input id="cfg-llm-model" type="text" placeholder="gemini-2.5-flash" />
-            </label>
-
-            <label id="llm-apikey-wrap" class="field">
-              <span>API Key (leave blank for Local Relay / Ollama)</span>
-              <div class="secret-row">
-                <input id="cfg-llm-apikey" type="password" placeholder="Optional for local models" autocomplete="off" />
-                <button id="btn-toggle-key" class="btn ghost small" type="button">Show</button>
+            <div id="relay-setup-box" class="relay-setup-box hidden">
+              <div class="hint">
+                <strong>One-time setup for 1-click Start / Auto-Start:</strong> double-click
+                <code>installers/Install M365 Lite Relay.command</code> (macOS) or
+                <code>Install-M365-Lite-Relay.bat</code> (Windows), or run:
               </div>
+              <div class="secret-row">
+                <input id="relay-setup-cmd" type="text" readonly />
+                <button id="btn-copy-setup-cmd" class="btn ghost small" type="button">Copy</button>
+              </div>
+            </div>
+
+            <pre id="relay-logs-box" class="relay-logs-box hidden"></pre>
+
+            <label class="toggle-row">
+              <span>Connect Extension WebSocket to Local Relay</span>
+              <input id="cfg-relay-enabled" type="checkbox" />
             </label>
+            <label class="field">
+              <span>Relay WebSocket URL (localhost only)</span>
+              <input id="cfg-relay-url" type="url" placeholder="ws://127.0.0.1:3865/ws" />
+            </label>
+            <div class="test-row">
+              <button id="btn-probe-relay" class="btn ghost small" type="button">Refresh Status</button>
+              <button id="btn-use-relay-llm" class="btn ghost small" type="button">Use Relay CLI as LLM</button>
+              <span id="relay-probe-result" class="test-result"></span>
+            </div>
+          </div>
+        </details>
+
+        <details class="panel panel-acc" open>
+          <summary class="panel-acc-head">
+            <span>LLM Provider</span>
+            <span class="panel-acc-sub">Local only</span>
+          </summary>
+          <div class="panel-acc-body">
+            <p class="hint">
+              API keys stay in local device storage (never synced). Choose "Rules Only" for offline triage, or "Local Relay" for your CLI subscription.
+            </p>
 
             <label class="field">
-              <span>Reply &amp; Summary Language</span>
-              <select id="cfg-replyLanguage">
-                <option value="auto">Auto (match incoming message)</option>
-                <option value="th">Thai (ภาษาไทย)</option>
-                <option value="en">English</option>
+              <span>Provider</span>
+              <select id="cfg-llm-provider">
+                <option value="none">Rules Only (Offline, No LLM)</option>
+                <option value="relay">Local Relay — AI CLI Subscription (claude / codex / agy)</option>
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI API</option>
+                <option value="anthropic">Anthropic Claude API</option>
+                <option value="openrouter">OpenRouter API</option>
+                <option value="ollama">Ollama (Local)</option>
+                <option value="custom">Custom OpenAI-Compatible Endpoint</option>
               </select>
             </label>
 
-            <label class="field">
-              <span>Custom Tone / Instructions (optional)</span>
-              <textarea id="cfg-llm-instructions" rows="2" placeholder="e.g. ตอบสุภาพ กระชับ ใช้ครับ, ให้ความสำคัญกับทีม DevOps เป็นพิเศษ"></textarea>
-            </label>
+            <div id="llm-fields" class="llm-fields">
+              <div id="relay-model-picker" class="relay-model-picker hidden">
+                <div class="time-grid">
+                  <label class="field">
+                    <span>Subscription Brand</span>
+                    <select id="cfg-relay-brand">
+                      <option value="auto">Auto (best installed)</option>
+                      <option value="claude">Claude (claude)</option>
+                      <option value="codex">Codex (codex)</option>
+                      <option value="agy">Antigravity (agy)</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Model Preset</span>
+                    <select id="cfg-relay-model-preset"></select>
+                  </label>
+                </div>
+                <label id="relay-custom-model-wrap" class="field hidden">
+                  <span>Custom CLI Model Name</span>
+                  <input id="cfg-relay-custom-model" type="text" placeholder="e.g. claude-sonnet-4-6 or gpt-5.4-mini" />
+                </label>
+              </div>
 
-            <div class="test-row">
-              <button id="btn-test-llm" class="btn ghost" type="button">Test LLM Connection</button>
-              <span id="test-llm-result" class="test-result"></span>
+              <label id="llm-endpoint-wrap" class="field">
+                <span>Endpoint URL</span>
+                <input id="cfg-llm-endpoint" type="url" placeholder="https://..." />
+              </label>
+
+              <label id="llm-model-wrap" class="field">
+                <span>Model</span>
+                <input id="cfg-llm-model" type="text" placeholder="gemini-2.5-flash" />
+              </label>
+
+              <label id="llm-apikey-wrap" class="field">
+                <span>API Key (leave blank for Local Relay / Ollama)</span>
+                <div class="secret-row">
+                  <input id="cfg-llm-apikey" type="password" placeholder="Optional for local models" autocomplete="off" />
+                  <button id="btn-toggle-key" class="btn ghost small" type="button">Show</button>
+                </div>
+              </label>
+
+              <label class="field">
+                <span>Reply &amp; Summary Language</span>
+                <select id="cfg-replyLanguage">
+                  <option value="auto">Auto (match incoming message)</option>
+                  <option value="th">Thai (ภาษาไทย)</option>
+                  <option value="en">English</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span>Custom Tone / Instructions (optional)</span>
+                <textarea id="cfg-llm-instructions" rows="2" placeholder="e.g. ตอบสุภาพ กระชับ ใช้ครับ, ให้ความสำคัญกับทีม DevOps เป็นพิเศษ"></textarea>
+              </label>
+
+              <div class="test-row">
+                <button id="btn-test-llm" class="btn ghost" type="button">Test LLM Connection</button>
+                <span id="test-llm-result" class="test-result"></span>
+              </div>
             </div>
           </div>
-        </section>
+        </details>
 
-        <section class="panel">
-          <h3>General</h3>
-          <label class="toggle-row">
-            <span>Enable Proactive Agent</span>
-            <input id="cfg-enabled" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>OS Notification for Urgent (P0)</span>
-            <input id="cfg-notifyP0" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>OS Notification for Actionable (P1)</span>
-            <input id="cfg-notifyP1" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Prevent Chrome from discarding Teams/Outlook tabs</span>
-            <input id="cfg-protectTabs" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Watch Microsoft Teams</span>
-            <input id="cfg-watchTeams" type="checkbox" />
-          </label>
-          <label class="toggle-row">
-            <span>Watch Outlook Mail</span>
-            <input id="cfg-watchOutlook" type="checkbox" />
-          </label>
-        </section>
-
-        <section class="panel">
-          <h3>Smart Proactive</h3>
-          <div class="time-grid">
-            <label class="field">
-              <span>Follow-up overdue (hours)</span>
-              <input id="cfg-followup-hours" type="number" min="0.5" max="72" step="0.5" value="2" />
+        <details class="panel panel-acc">
+          <summary class="panel-acc-head">
+            <span>General &amp; Sources</span>
+            <span class="panel-acc-sub">Notifications &amp; tabs</span>
+          </summary>
+          <div class="panel-acc-body">
+            <label class="toggle-row">
+              <span>Enable Proactive Agent</span>
+              <input id="cfg-enabled" type="checkbox" />
             </label>
-            <div class="field-spacer">
+            <label class="toggle-row">
+              <span>OS Notification for Urgent (P0)</span>
+              <input id="cfg-notifyP0" type="checkbox" />
+            </label>
+            <label class="toggle-row">
+              <span>OS Notification for Actionable (P1)</span>
+              <input id="cfg-notifyP1" type="checkbox" />
+            </label>
+            <label class="toggle-row">
+              <span>Prevent Chrome from discarding Teams/Outlook tabs</span>
+              <input id="cfg-protectTabs" type="checkbox" />
+            </label>
+            <label class="toggle-row">
+              <span>Watch Microsoft Teams</span>
+              <input id="cfg-watchTeams" type="checkbox" />
+            </label>
+            <label class="toggle-row">
+              <span>Watch Outlook Mail</span>
+              <input id="cfg-watchOutlook" type="checkbox" />
+            </label>
+          </div>
+        </details>
+
+        <details class="panel panel-acc">
+          <summary class="panel-acc-head">
+            <span>Smart Proactive</span>
+            <span class="panel-acc-sub">Follow-ups, Meetings &amp; Digest</span>
+          </summary>
+          <div class="panel-acc-body">
+            <div class="time-grid">
+              <label class="field">
+                <span>Follow-up overdue (hours)</span>
+                <input id="cfg-followup-hours" type="number" min="0.5" max="72" step="0.5" value="2" />
+              </label>
+              <div class="field-spacer">
+                <label class="toggle-row compact">
+                  <span>Follow-up alert</span>
+                  <input id="cfg-followup-reminder" type="checkbox" />
+                </label>
+              </div>
+            </div>
+
+            <label class="toggle-row">
+              <span>Meeting-Aware Quiet Mode (pause popups during Outlook meetings + catch-up)</span>
+              <input id="cfg-meeting-dnd" type="checkbox" />
+            </label>
+
+            <div class="time-grid">
               <label class="toggle-row compact">
-                <span>Follow-up alert</span>
-                <input id="cfg-followup-reminder" type="checkbox" />
+                <span>Morning Briefing</span>
+                <input id="cfg-digest-morning" type="checkbox" />
+              </label>
+              <label class="field">
+                <input id="cfg-digest-morning-time" type="time" value="09:00" />
+              </label>
+            </div>
+
+            <div class="time-grid">
+              <label class="toggle-row compact">
+                <span>End-of-Day Digest</span>
+                <input id="cfg-digest-eod" type="checkbox" />
+              </label>
+              <label class="field">
+                <input id="cfg-digest-eod-time" type="time" value="17:30" />
               </label>
             </div>
           </div>
+        </details>
 
-          <label class="toggle-row">
-            <span>Meeting-Aware Quiet Mode (pause popups during Outlook meetings + catch-up)</span>
-            <input id="cfg-meeting-dnd" type="checkbox" />
-          </label>
-
-          <div class="time-grid">
-            <label class="toggle-row compact">
-              <span>Morning Briefing</span>
-              <input id="cfg-digest-morning" type="checkbox" />
-            </label>
+        <details class="panel panel-acc">
+          <summary class="panel-acc-head">
+            <span>Triage Rules</span>
+            <span class="panel-acc-sub">VIP, Keywords &amp; Mute</span>
+          </summary>
+          <div class="panel-acc-body">
             <label class="field">
-              <input id="cfg-digest-morning-time" type="time" value="09:00" />
+              <span>VIP People / Chats (one per line or comma-separated → always P0)</span>
+              <textarea id="cfg-vipList" rows="2" placeholder="Boss Name, boss@company.com, Incident Room"></textarea>
+            </label>
+
+            <label class="field">
+              <span>Urgent Keywords (→ bump to P0)</span>
+              <textarea id="cfg-urgentKeywords" rows="2"></textarea>
+            </label>
+
+            <label class="field">
+              <span>Muted Rooms / Senders (always hidden as Noise)</span>
+              <textarea id="cfg-mutedRooms" rows="2" placeholder="Random Chat, Newsletter"></textarea>
             </label>
           </div>
+        </details>
 
-          <div class="time-grid">
-            <label class="toggle-row compact">
-              <span>End-of-Day Digest</span>
-              <input id="cfg-digest-eod" type="checkbox" />
+        <details class="panel panel-acc">
+          <summary class="panel-acc-head">
+            <span>Quiet Hours</span>
+            <span class="panel-acc-sub">Suppress popups</span>
+          </summary>
+          <div class="panel-acc-body">
+            <label class="toggle-row">
+              <span>Enable Quiet Hours (suppress OS popups)</span>
+              <input id="cfg-quiet-enabled" type="checkbox" />
             </label>
-            <label class="field">
-              <input id="cfg-digest-eod-time" type="time" value="17:30" />
-            </label>
-          </div>
-        </section>
-
-        <section class="panel">
-          <h3>Triage Rules</h3>
-          <label class="field">
-            <span>VIP People / Chats (one per line or comma-separated → always P0)</span>
-            <textarea id="cfg-vipList" rows="2" placeholder="Boss Name, boss@company.com, Incident Room"></textarea>
-          </label>
-
-          <label class="field">
-            <span>Urgent Keywords (→ bump to P0)</span>
-            <textarea id="cfg-urgentKeywords" rows="2"></textarea>
-          </label>
-
-          <label class="field">
-            <span>Muted Rooms / Senders (always hidden as Noise)</span>
-            <textarea id="cfg-mutedRooms" rows="2" placeholder="Random Chat, Newsletter"></textarea>
-          </label>
-        </section>
-
-        <section class="panel">
-          <h3>Quiet Hours</h3>
-          <label class="toggle-row">
-            <span>Enable Quiet Hours (suppress OS popups)</span>
-            <input id="cfg-quiet-enabled" type="checkbox" />
-          </label>
-          <div class="time-grid">
-            <label class="field">
-              <span>Start</span>
-              <input id="cfg-quiet-start" type="time" value="20:00" />
-            </label>
-            <label class="field">
-              <span>End</span>
-              <input id="cfg-quiet-end" type="time" value="08:30" />
+            <div class="time-grid">
+              <label class="field">
+                <span>Start</span>
+                <input id="cfg-quiet-start" type="time" value="20:00" />
+              </label>
+              <label class="field">
+                <span>End</span>
+                <input id="cfg-quiet-end" type="time" value="08:30" />
+              </label>
+            </div>
+            <label class="toggle-row">
+              <span>Allow VIP P0 to break Quiet Hours</span>
+              <input id="cfg-quiet-vip" type="checkbox" />
             </label>
           </div>
-          <label class="toggle-row">
-            <span>Allow VIP P0 to break Quiet Hours</span>
-            <input id="cfg-quiet-vip" type="checkbox" />
-          </label>
-        </section>
+        </details>
 
         <div class="save-bar">
           <button id="btn-save-settings" class="btn primary full" type="submit">Save Settings</button>
