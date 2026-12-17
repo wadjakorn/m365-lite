@@ -98,6 +98,8 @@ export const PROACTIVE_DEFAULTS = Object.freeze({
   },
   followUpHours: 2,
   followUpReminder: true,
+  trackReadUnrepliedTeams: true,
+  autoClearRepliedTeams: true,
   meetingAwareDnd: true,
   digest: {
     morningEnabled: false,
@@ -176,6 +178,14 @@ export function normalizeProactiveConfig(raw) {
       src.followUpReminder !== undefined
         ? Boolean(src.followUpReminder)
         : PROACTIVE_DEFAULTS.followUpReminder,
+    trackReadUnrepliedTeams:
+      src.trackReadUnrepliedTeams !== undefined
+        ? Boolean(src.trackReadUnrepliedTeams)
+        : PROACTIVE_DEFAULTS.trackReadUnrepliedTeams,
+    autoClearRepliedTeams:
+      src.autoClearRepliedTeams !== undefined
+        ? Boolean(src.autoClearRepliedTeams)
+        : PROACTIVE_DEFAULTS.autoClearRepliedTeams,
     meetingAwareDnd:
       src.meetingAwareDnd !== undefined
         ? Boolean(src.meetingAwareDnd)
@@ -564,6 +574,57 @@ export function detectStaleOrNoiseMeetingMail(event, now = new Date()) {
   return null;
 }
 
+
+const TEAMS_SYSTEM_OR_CLOSING_RE =
+  /^(?:ok(?:ay)?|k|kk|thanks?|thx|ty|got it|noted|sure|sounds good|np|no problem|yup|yep|done|lgtm|approved|👍|👌|🙏|✅|โอเค|เค|ขอบคุณ(?:ครับ|ค่ะ)?|รับทราบ(?:ครับ|ค่ะ)?|ได้(?:ครับ|ค่ะ)|เรียบร้อย(?:ครับ|ค่ะ)?|ครับ|ค่ะ)[.!🙏👍👌✅\s]*$/i;
+
+const TEAMS_SYSTEM_EVENT_RE =
+  /(?:meeting ended|started (?:the )?recording|stopped (?:the )?recording|joined the (?:chat|meeting)|left the (?:chat|meeting)|added .+ to the chat|removed .+ from the chat|renamed the chat|reacted .+ to your message|liked a message|สิ้นสุดการประชุม|เริ่มการบันทึก|หยุดการบันทึก|เข้าร่วมการแชท|ออกจากแชท|แสดงความรู้สึกต่อข้อความ|ถูกใจข้อความ)/i;
+
+const TEAMS_REQUEST_CUE_RE =
+  /(\?|ช่วย|ฝาก|รบกวน|เช็ก|ดูให้|อัปเดต|ยืนยัน|อนุมัติ|ด่วน|เมื่อไหร่|ไหม|มั้ย|หรือยัง|ยังไง|please|pls|can you|could you|would you|confirm|check|update|review|approve|eta|status|@)/i;
+
+export function isActionableReadUnrepliedTeams(event, config) {
+  if (!event || event.source !== "teams") return false;
+  if (event.unread || event.repliedByMe) return false;
+  if (!event.isRecentToday) return false;
+
+  const roomText = `${event.title || ""} ${event.sender || ""}`;
+  if (matchesAny(roomText, config?.mutedRooms)) return false;
+
+  const preview = String(event.preview || "").trim();
+  const fullText = `${roomText} ${preview} ${event.ariaLabel || ""}`;
+
+  // Strip leading "SenderName:" and timestamps to inspect actual message text
+  const cleanMsg = preview
+    .replace(/^[^:：]{1,40}[:：]\s*/, "")
+    .replace(/\b\d{1,2}:\d{2}\s*(?:am|pm)?\b/gi, "")
+    .replace(/·/g, " ")
+    .trim();
+
+  if (TEAMS_SYSTEM_EVENT_RE.test(preview) || TEAMS_SYSTEM_EVENT_RE.test(event.ariaLabel || "")) {
+    return false;
+  }
+
+  // User started a draft in this chat and forgot to send it
+  if (event.hasDraft) return true;
+
+  // Skip tiny closing acknowledgements like "ok", "thanks", "ขอบคุณครับ"
+  if (!cleanMsg || cleanMsg.length <= 2 || TEAMS_SYSTEM_OR_CLOSING_RE.test(cleanMsg)) {
+    return false;
+  }
+
+  const isVip = Boolean(matchesAny(roomText, config?.vipList));
+  const hasUrgentKw = Boolean(matchesAny(fullText, config?.urgentKeywords));
+  if (isVip || event.mentioned || hasUrgentKw) return true;
+
+  // 1:1 DM where the other person sent a substantive message
+  if (!event.isGroupChat) return true;
+
+  // Group chat: only track when it clearly asks a question or requests action
+  return TEAMS_REQUEST_CUE_RE.test(cleanMsg);
+}
+
 export function evaluateRules(event, config) {
   const roomText = `${event.title || ''} ${event.sender || ''}`;
   const fullText = `${event.title || ''} ${event.sender || ''} ${event.preview || ''} ${event.ariaLabel || ''}`;
@@ -609,7 +670,7 @@ export function evaluateRules(event, config) {
   if (vipMatch || isMention || keywordMatch) {
     priority = 'P0';
   } else if (!event.unread) {
-    priority = 'P2';
+    priority = event.readUnreplied ? 'P1' : 'P2';
   }
 
   const lowerSender = String(event.sender || '').toLowerCase();
@@ -641,7 +702,11 @@ export function evaluateRules(event, config) {
       reasons.length > 0
         ? reasons.join(' · ')
         : event.source === 'teams'
-          ? 'Unread Teams message'
+          ? event.readUnreplied
+            ? event.hasDraft
+              ? 'Unsent draft in Teams'
+              : 'Read in Teams · Waiting for your reply'
+            : 'Unread Teams message'
           : 'Unread Outlook email',
     summary: event.preview || event.title || '',
     actionRequired: priority === 'P0' || priority === 'P1',

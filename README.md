@@ -69,7 +69,7 @@ m365-lite/
    - Outlook Calendar: https://outlook.cloud.microsoft/calendar/view/week
 4. **แนะนำ (ทำเป็นแอปแยกบน Dock / Taskbar):** เปิดแต่ละหน้าใน Chrome → เมนู **Cast, save, and share** → **Install page as app...** ตัว Extension จะทำงานในหน้าต่าง PWA ด้วยทันที
 
-### ฟีเจอร์ Proactive Chat & Notification Agent (v2.5)
+### ฟีเจอร์ Proactive Chat & Notification Agent (v2.6)
 
 - **Passive Real-Time Observer:** คอยดักข้อความ/เมลใหม่จาก Teams Chat Rail และ Outlook Mail List โดย **ไม่แย่งคลิกหน้าจอ** พร้อมตั้ง `autoDiscardable: false` ป้องกัน Chrome Memory Saver ปิดแท็บพื้นหลัง
 - **4-Tier Priority Triage (`P0 Urgent` / `P1 Actionable` / `P2 FYI` / `Noise`):**
@@ -79,7 +79,10 @@ m365-lite/
   - **Local Relay — AI CLI Subscription:** ใช้ subscription ที่มีอยู่แล้วบนเครื่อง (`claude`, `codex`, `agy`) โดยไม่ต้องจ่าย API key แยก
   - **Direct Providers:** Rules Only (Offline), Google Gemini API, OpenAI API, Anthropic Claude API, OpenRouter, Ollama (Local), Custom OpenAI-Compatible Endpoint
   - API Key เก็บเฉพาะใน `chrome.storage.local` บนเครื่องเท่านั้น (ไม่ sync ขึ้น cloud)
-- **Unreplied Follow-up Tracker:** จับรายการ `P0`/`P1` ที่ยังไม่ได้ตอบเกินเวลาที่กำหนด (ค่าเริ่มต้น `2` ชม.) แสดงแท็บ **Follow-ups** พร้อม badge `⏰` และส่งแจ้งเตือนแบบสุภาพครั้งเดียว
+- **Unreplied Follow-up Tracker (Teams + Outlook):**
+  - จับรายการ `P0`/`P1` ที่ยังไม่ได้ตอบเกินเวลาที่กำหนด (ค่าเริ่มต้น `2` ชม.) แสดงในแท็บ **Follow-ups** พร้อมแจ้งเตือนแบบสุภาพครั้งเดียว
+  - **Read-but-Unreplied Teams Tracker:** ตรวจจับแชท Teams วันนี้ที่เปิดอ่านแล้วแต่ยังไม่ได้ตอบ (1:1 DM, คำถาม/คำขอในกลุ่ม, VIP/`@mention`, หรือ Draft ที่พิมพ์ค้างไว้) พร้อมกรองข้อความปิดท้ายอย่าง `ok` / `ขอบคุณครับ` ออกให้
+  - **Auto-Clear on Reply:** เมื่อตอบกลับใน Teams Web แล้ว (`You:` / `คุณ:`) ระบบจะปิดการ์ดเป็น **Done** ให้อัตโนมัติ
 - **Meeting-Aware Quiet Mode:** อ่านตารางนัดหมายจากแท็บ Outlook Calendar แบบ passive อัตโนมัติ พักแจ้งเตือนระหว่างประชุม (แสดง chip `In Meeting` ยกเว้น VIP P0) และรวมสรุปเป็น **Post-Meeting Catch-up** หลังจบประชุม
 - **Side Panel Interactive Chat (`✦ Chat`) v2 & Quick Refine:**
   - **Per-Item Threads & Focus Card:** แยกห้องคุยอิสระต่อรายการ (`item:<id>`), `General Inbox` และ Custom Topic Threads พร้อม Focus Card ด้านบน (เปลี่ยนเมล/แชทที่โฟกัสได้ทันที, กด **Open**, หรือกด **📄 Read Full** ดึงเนื้อหาเมลเต็ม/ข้อความแชทล่าสุดจากแท็บ Chrome)
@@ -155,10 +158,16 @@ node ./bin/m365-lite.mjs teams read --chat "ชื่อห้องแชท" -
 node ./bin/m365-lite.mjs teams send --chat "ชื่อห้องแชท" --message "ทดสอบ draft"        # Draft-first (ยังไม่ส่ง)
 node ./bin/m365-lite.mjs teams send --chat "ชื่อห้องแชท" --message "ส่งจริง" --send      # ส่งจริง
 
-# Outlook Mail
+# Outlook Mail (อ่าน / จัดกลุ่ม / จัดการ / โฟลเดอร์ / ตอบกลับ)
 node ./bin/m365-lite.mjs mail list --unread --limit 15
 node ./bin/m365-lite.mjs mail search --query "invoice"
 node ./bin/m365-lite.mjs mail read --index 0
+node ./bin/m365-lite.mjs mail folders
+node ./bin/m365-lite.mjs mail create-folder --name "Invoices"
+node ./bin/m365-lite.mjs mail group --by category --limit 30                   # จัดกลุ่มตาม domain / sender / category / thread / date
+node ./bin/m365-lite.mjs mail manage --action archive --sender "newsletter@" --dry-run
+node ./bin/m365-lite.mjs mail manage --action move --folder "Invoices" --subject "Invoice"
+node ./bin/m365-lite.mjs mail reply --index 0 --body "รับทราบครับ"             # Draft-first (เพิ่ม --send เพื่อส่งจริง)
 node ./bin/m365-lite.mjs mail compose --to "someone@example.com" --subject "Hello" --body "Draft body"        # บันทึก Draft
 node ./bin/m365-lite.mjs mail compose --to "someone@example.com" --subject "Hello" --body "Send body" --send  # ส่งจริง
 
@@ -197,10 +206,15 @@ node ./bin/m365-lite.mjs calendar create \
 | `teams_list_chats` | ดึงรายชื่อแชท 1:1 และ Group Chat (กรองด้วย `query` ได้) |
 | `teams_read_chat` | อ่านข้อความล่าสุดในห้องแชท |
 | `teams_send_message` | ร่างข้อความในแชท (`confirmSend=false` เป็นค่าเริ่มต้น / `true` เพื่อส่ง) |
-| `mail_list_emails` | ดูรายการอีเมล (`inbox`, `drafts`, `sent`, `unreadOnly`) |
+| `mail_list_emails` | ดูรายการอีเมล (`inbox`, `drafts`, `sent`, `archive`, `deleted`, `junk` หรือชื่อ custom folder + `unreadOnly`) |
 | `mail_search_emails` | ค้นหาอีเมล |
 | `mail_read_email` | เปิดอ่านเนื้อหาอีเมลทั้ง thread |
-| `mail_draft_or_send` | สร้าง Draft ใน Outlook (`confirmSend=false` เป็นค่าเริ่มต้น / `true` เพื่อส่ง) |
+| `mail_draft_or_send` | สร้าง Draft อีเมลใหม่ใน Outlook (`confirmSend=false` เป็นค่าเริ่มต้น / `true` เพื่อส่ง) |
+| `mail_reply_or_forward` | ตอบกลับ / ตอบทุกคน / ส่งต่ออีเมล (`reply`, `reply_all`, `forward`) แบบ Draft-first (`confirmSend=false`) |
+| `mail_list_folders` | แสดงรายชื่อโฟลเดอร์อีเมลทั้งหมดใน Outlook (ทั้ง system และ custom folders) |
+| `mail_create_folder` | สร้างโฟลเดอร์ใหม่ใน Outlook สำหรับจัดหมวดหมู่อีเมล |
+| `mail_group_emails` | กรองและจัดกลุ่มอีเมลตาม `domain`, `sender`, `category` (alerts / newsletters / approvals / invoices / meetings / direct), `thread`, หรือ `date` |
+| `mail_manage_emails` | จัดการอีเมลแบบเดี่ยวหรือชุด (`mark_read`, `mark_unread`, `archive`, `delete`, `flag`, `unflag`, `pin`, `unpin`, `move`, `categorize`) รองรับ `dryRun: true` |
 | `calendar_list_events` | ดึงรายการนัดหมายในปฏิทิน (`day`, `workweek`, `week`, `month`) |
 | `calendar_create_event` | เตรียมนัดหมาย (`confirmSave=false` เป็นค่าเริ่มต้น / `true` เพื่อบันทึก/ส่ง invite) |
 | `m365_debug_dom` | ตรวจจับ DOM landmarks สำหรับแก้ selector ถ้า Microsoft อัปเดตหน้าเว็บ |

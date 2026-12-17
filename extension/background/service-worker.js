@@ -30,6 +30,7 @@ import {
   getFollowUpOverdueHours,
   getLocalDateKey,
   getTodaysMeetings,
+  isActionableReadUnrepliedTeams,
   isFollowUpDue,
   isQuietHoursNow,
   loadProactiveConfig,
@@ -268,12 +269,52 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
     const itemId = `${event.source}:${event.roomId}`;
     const existing = await getTriageItem(itemId);
 
-    if (!event.unread) {
-      if (existing && existing.status === 'active' && existing.preview === event.preview) {
+    // Auto-clear Teams triage item when user replies directly in Teams Web
+    if (event.source === 'teams' && event.repliedByMe) {
+      if (
+        existing &&
+        config.autoClearRepliedTeams &&
+        (existing.status === 'active' || existing.status === 'snoozed')
+      ) {
+        const nowTs = Date.now();
+        existing.repliedAt = nowTs;
         existing.unread = false;
+        existing.readUnreplied = false;
+        existing.status = 'done';
+        existing.snoozeUntil = null;
+        existing.updatedAt = nowTs;
         await putTriageItem(existing);
+        processed++;
       }
       continue;
+    }
+
+    let isReadUnreplied = false;
+    if (!event.unread) {
+      const trackableTeams =
+        event.source === 'teams' &&
+        config.trackReadUnrepliedTeams &&
+        isActionableReadUnrepliedTeams(event, config);
+
+      if (trackableTeams) {
+        if (existing && existing.status === 'active' && existing.preview === event.preview) {
+          if (existing.unread || !existing.readUnreplied) {
+            existing.unread = false;
+            existing.readUnreplied = true;
+            await putTriageItem(existing);
+            processed++;
+          }
+          continue;
+        }
+        isReadUnreplied = true;
+        event.readUnreplied = true;
+      } else {
+        if (existing && existing.status === 'active' && existing.preview === event.preview) {
+          existing.unread = false;
+          await putTriageItem(existing);
+        }
+        continue;
+      }
     }
 
     const fp = makeFingerprint(event);
@@ -330,7 +371,8 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
       sender: event.sender || existing?.sender || '',
       preview: event.preview || '',
       ariaLabel: event.ariaLabel || existing?.ariaLabel || '',
-      unread: true,
+      unread: Boolean(event.unread),
+      readUnreplied: Boolean(isReadUnreplied),
       mentioned: Boolean(event.mentioned),
       priority: triage.priority,
       reason: triage.reason,
@@ -343,8 +385,8 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
       snoozeUntil,
       tabId: senderTab?.id || existing?.tabId || null,
       history,
-      createdAt: existing?.createdAt || now,
-      updatedAt: now,
+      createdAt: existing?.createdAt || (isReadUnreplied && Number.isFinite(event.lastMessageMs) ? event.lastMessageMs : now),
+      updatedAt: isReadUnreplied && Number.isFinite(event.lastMessageMs) ? event.lastMessageMs : now,
       lastNotifiedAt: existing?.lastNotifiedAt || 0,
       repliedAt: null,
       followUpNotifiedAt: 0,
@@ -355,7 +397,9 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
     };
 
     await putTriageItem(item);
-    await maybeNotify(item, config, isEscalated, isBaseline);
+    if (!isReadUnreplied) {
+      await maybeNotify(item, config, isEscalated, isBaseline);
+    }
     processed++;
   }
 

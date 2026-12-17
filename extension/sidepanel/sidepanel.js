@@ -1295,6 +1295,7 @@
             <span class="badge ${pClass}">${escapeHtml(item.priority)}</span>
             <span class="meta-src">${sourceLabel}</span>
             ${item.isVip ? '<span class="badge vip">VIP</span>' : ''}
+            ${item.readUnreplied && !item.unread ? '<span class="badge unreplied" title="Opened in Teams, waiting for your reply">Unreplied</span>' : ''}
             ${item.followUpDue ? `<span class="badge warn">${escapeHtml(String(item.followUpOverdueHours))}h due</span>` : ''}
             ${item.missedDuringMeeting ? '<span class="badge meeting">In Meeting</span>' : ''}
             ${threadMsgCount > 0 ? `<span class="badge src">${threadMsgCount} chat</span>` : ''}
@@ -1653,6 +1654,8 @@
 
     document.getElementById('cfg-followup-hours').value = String(c.followUpHours);
     document.getElementById('cfg-followup-reminder').checked = c.followUpReminder;
+    document.getElementById('cfg-track-read-unreplied-teams').checked = c.trackReadUnrepliedTeams;
+    document.getElementById('cfg-auto-clear-replied-teams').checked = c.autoClearRepliedTeams;
     document.getElementById('cfg-meeting-dnd').checked = c.meetingAwareDnd;
     document.getElementById('cfg-digest-morning').checked = c.digest.morningEnabled;
     document.getElementById('cfg-digest-morning-time').value = c.digest.morningTime;
@@ -1699,6 +1702,8 @@
       },
       followUpHours: Number(document.getElementById('cfg-followup-hours').value) || 2,
       followUpReminder: document.getElementById('cfg-followup-reminder').checked,
+      trackReadUnrepliedTeams: document.getElementById('cfg-track-read-unreplied-teams').checked,
+      autoClearRepliedTeams: document.getElementById('cfg-auto-clear-replied-teams').checked,
       meetingAwareDnd: document.getElementById('cfg-meeting-dnd').checked,
       digest: {
         morningEnabled: document.getElementById('cfg-digest-morning').checked,

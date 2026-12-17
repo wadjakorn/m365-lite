@@ -1,6 +1,6 @@
 {
   "name": "m365-lite-bridge",
-  "version": "2.0.0",
+  "version": "2.6.0",
   "description": "Local Browser Bridge CLI, MCP Server & Extension Relay (CLI Subscription LLM + Zero-Playwright MCP) for Microsoft Teams and Outlook",
   "type": "module",
   "bin": {

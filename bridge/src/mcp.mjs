@@ -8,9 +8,14 @@ import {
   draftOrSendTeamsMessage,
 } from './teams.mjs';
 import {
+  listOutlookFolders,
+  createOutlookFolder,
   listOutlookEmails,
+  groupOutlookEmails,
+  manageOutlookEmails,
   searchOutlookEmails,
   readOutlookEmail,
+  replyOrForwardOutlookEmail,
   draftOrSendOutlookEmail,
 } from './outlook-mail.mjs';
 import {
@@ -144,7 +149,11 @@ export async function startMcpServer({ headless = true } = {}) {
     'mail_list_emails',
     'List recent emails from Outlook Web (inbox, drafts, or sent).',
     {
-      folder: z.enum(['inbox', 'drafts', 'sent']).optional().default('inbox'),
+      folder: z
+        .string()
+        .optional()
+        .default('inbox')
+        .describe('Folder name: inbox, drafts, sent, archive, deleted, junk, or any custom folder name'),
       unreadOnly: z.boolean().optional().default(false),
       limit: z.number().int().min(1).max(50).optional().default(20),
     },
@@ -225,6 +234,163 @@ export async function startMcpServer({ headless = true } = {}) {
             'mail_draft_or_send',
             { to, cc, subject, body, confirmSend },
             () => draftOrSendOutlookEmail(session, { to, cc, subject, body, confirmSend })
+          )
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  server.tool(
+    'mail_reply_or_forward',
+    'Reply, Reply All, or Forward an existing email thread in Outlook Web (Draft-first by default; pass confirmSend=true to send).',
+    {
+      convId: z.string().optional().default('').describe('Conversation ID from mail_list_emails / mail_search_emails / mail_group_emails'),
+      query: z.string().optional().default('').describe('Fallback substring match on subject or sender'),
+      index: z.number().int().min(0).optional().default(0).describe('Fallback row index (0 = top email)'),
+      mode: z.enum(['reply', 'reply_all', 'forward']).optional().default('reply'),
+      to: z.string().optional().default('').describe('Recipient email(s), required when mode="forward"'),
+      body: z.string().min(1).describe('Reply or forward message body'),
+      confirmSend: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe('False (default) keeps as Draft; true clicks Send.'),
+    },
+    async ({ convId, query, index, mode, to, body, confirmSend }) => {
+      try {
+        return ok(
+          await runWithRelayFallback(
+            'mail_reply_or_forward',
+            { convId, query, index, mode, to, body, confirmSend },
+            () => replyOrForwardOutlookEmail(session, { convId, query, index, mode, to, body, confirmSend })
+          )
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  server.tool(
+    'mail_list_folders',
+    'List all mail folders visible in Outlook Web (Inbox, Archive, Drafts, Sent, custom folders) with unread counts.',
+    {},
+    async () => {
+      try {
+        return ok(
+          await runWithRelayFallback('mail_list_folders', {}, () => listOutlookFolders(session))
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  server.tool(
+    'mail_create_folder',
+    'Create a new custom mail folder in Outlook Web for organizing emails (idempotent if it already exists).',
+    {
+      name: z.string().min(1).max(80).describe('Name of the new folder, e.g. "GitHub", "Receipts", "Clients"'),
+    },
+    async ({ name }) => {
+      try {
+        return ok(
+          await runWithRelayFallback('mail_create_folder', { name }, () =>
+            createOutlookFolder(session, { name })
+          )
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  server.tool(
+    'mail_group_emails',
+    'Filter and group Outlook emails by sender, domain, subject, category, or read_status. Returns clusters with convIds ready for batch organization via mail_manage_emails.',
+    {
+      folder: z.string().optional().default('inbox').describe('Folder to scan (default: inbox)'),
+      groupBy: z
+        .enum(['sender', 'domain', 'subject', 'category', 'read_status'])
+        .optional()
+        .default('sender'),
+      unreadOnly: z.boolean().optional().default(false),
+      flaggedOnly: z.boolean().optional().default(false),
+      hasAttachment: z.boolean().optional().default(false),
+      senderFilter: z.string().optional().default('').describe('Optional substring filter on sender name/email/domain'),
+      subjectFilter: z.string().optional().default('').describe('Optional substring filter on subject or preview'),
+      limit: z.number().int().min(1).max(80).optional().default(40),
+    },
+    async (params) => {
+      try {
+        return ok(
+          await runWithRelayFallback('mail_group_emails', params, () =>
+            groupOutlookEmails(session, params)
+          )
+        );
+      } catch (err) {
+        return fail(err);
+      }
+    }
+  );
+
+  server.tool(
+    'mail_manage_emails',
+    'Manage and organize single or multiple Outlook emails: mark_read, mark_unread, archive, delete, flag, unflag, pin, unpin, move (to folder), or categorize. Supports dryRun=true to preview matches safely.',
+    {
+      action: z.enum([
+        'mark_read',
+        'mark_unread',
+        'archive',
+        'delete',
+        'flag',
+        'unflag',
+        'pin',
+        'unpin',
+        'move',
+        'categorize',
+      ]),
+      convIds: z
+        .array(z.string())
+        .optional()
+        .default([])
+        .describe('Target conversation IDs from mail_list_emails / mail_group_emails'),
+      query: z
+        .string()
+        .optional()
+        .default('')
+        .describe('Alternative: substring match on sender or subject (e.g. "newsletter", "GitHub")'),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(30)
+        .optional()
+        .default(10)
+        .describe('Safety cap on number of emails affected per call (max 30)'),
+      targetFolder: z
+        .string()
+        .optional()
+        .default('')
+        .describe('Destination folder name (required for action="move")'),
+      category: z
+        .string()
+        .optional()
+        .default('')
+        .describe('Outlook category label (required for action="categorize")'),
+      dryRun: z
+        .boolean()
+        .optional()
+        .default(false)
+        .describe('If true, returns matched emails without performing any mutation'),
+    },
+    async (params) => {
+      try {
+        return ok(
+          await runWithRelayFallback('mail_manage_emails', params, () =>
+            manageOutlookEmails(session, params)
           )
         );
       } catch (err) {

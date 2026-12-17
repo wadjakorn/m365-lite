@@ -5,9 +5,14 @@ import {
   draftOrSendTeamsMessage,
 } from './teams.mjs';
 import {
+  listOutlookFolders,
+  createOutlookFolder,
   listOutlookEmails,
+  groupOutlookEmails,
+  manageOutlookEmails,
   searchOutlookEmails,
   readOutlookEmail,
+  replyOrForwardOutlookEmail,
   draftOrSendOutlookEmail,
 } from './outlook-mail.mjs';
 import {
@@ -70,9 +75,14 @@ Usage:
   m365-lite teams read --chat "..." [--limit 20]
   m365-lite teams send --chat "..." --message "..." [--send]
 
-  m365-lite mail list [--folder inbox|drafts|sent] [--unread] [--limit 20]
+  m365-lite mail list [--folder inbox|drafts|sent|<custom>] [--unread] [--limit 20]
   m365-lite mail search --query "..." [--limit 15]
   m365-lite mail read [--conv-id "..."] [--query "..."] [--index 0]
+  m365-lite mail folders
+  m365-lite mail create-folder --name "Invoices"
+  m365-lite mail group [--by domain|sender|category|thread|date] [--folder inbox] [--unread] [--limit 40]
+  m365-lite mail manage --action mark_read|mark_unread|archive|delete|flag|unflag|pin|unpin|move|categorize [--folder "..."] [--category "..."] [--sender "..."] [--subject "..."] [--dry-run]
+  m365-lite mail reply|reply-all|forward [--conv-id "..."] [--index 0] [--to "..."] --body "..." [--send]
   m365-lite mail compose --to "..." [--cc "..."] --subject "..." --body "..." [--send]
 
   m365-lite calendar list [--view day|workweek|week|month]
@@ -236,6 +246,71 @@ export async function runCli(argv = process.argv.slice(2)) {
           index: flags.index !== undefined ? Number(flags.index) : 0,
         };
         result = await callWithRelay('mail_read_email', params, () => readOutlookEmail(session, params), forceNoRelay);
+      } else if (action === 'folders') {
+        result = await callWithRelay('mail_list_folders', {}, () => listOutlookFolders(session), forceNoRelay);
+      } else if (action === 'create-folder') {
+        const params = { name: flags.name || positionals[2] };
+        result = await callWithRelay(
+          'mail_create_folder',
+          params,
+          () => createOutlookFolder(session, params),
+          forceNoRelay
+        );
+      } else if (action === 'group') {
+        const params = {
+          folder: flags.folder || 'inbox',
+          groupBy: flags['group-by'] || flags.by || 'sender',
+          unreadOnly: Boolean(flags.unread),
+          flaggedOnly: Boolean(flags.flagged),
+          hasAttachment: Boolean(flags.attachment),
+          senderFilter: flags.sender || '',
+          subjectFilter: flags.subject || '',
+          limit: flags.limit ? Number(flags.limit) : 40,
+        };
+        result = await callWithRelay(
+          'mail_group_emails',
+          params,
+          () => groupOutlookEmails(session, params),
+          forceNoRelay
+        );
+      } else if (action === 'manage') {
+        const convIds = flags['conv-ids']
+          ? String(flags['conv-ids']).split(',').map((x) => x.trim()).filter(Boolean)
+          : flags['conv-id']
+            ? [String(flags['conv-id']).trim()]
+            : [];
+        const params = {
+          action: flags.action || positionals[2],
+          convIds,
+          query: flags.query || '',
+          limit: flags.limit ? Number(flags.limit) : 10,
+          targetFolder: flags.folder || flags.to || '',
+          category: flags.category || '',
+          dryRun: Boolean(flags['dry-run']),
+        };
+        result = await callWithRelay(
+          'mail_manage_emails',
+          params,
+          () => manageOutlookEmails(session, params),
+          forceNoRelay
+        );
+      } else if (action === 'reply' || action === 'reply-all' || action === 'forward') {
+        const mode = action === 'reply-all' ? 'reply_all' : action;
+        const params = {
+          convId: flags['conv-id'] || '',
+          query: flags.query || '',
+          index: flags.index !== undefined ? Number(flags.index) : 0,
+          mode,
+          to: flags.to || '',
+          body: flags.body || '',
+          confirmSend: Boolean(flags.send),
+        };
+        result = await callWithRelay(
+          'mail_reply_or_forward',
+          params,
+          () => replyOrForwardOutlookEmail(session, params),
+          forceNoRelay
+        );
       } else if (action === 'compose' || action === 'draft' || action === 'send') {
         const params = {
           to: flags.to,

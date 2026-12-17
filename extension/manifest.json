@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "M365 Lite — Minimal UI & Proactive Agent",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Minimal UI overlay + Proactive Chat & Notification Triage Agent for Microsoft Teams Web and Outlook Web. Cross-OS, local-first, pluggable LLM.",
   "permissions": [
     "storage",

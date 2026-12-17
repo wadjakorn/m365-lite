@@ -127,8 +127,78 @@
         lowerAria.includes('กล่าวถึง') ||
         Boolean(el.querySelector('[data-tid*="mention"], [aria-label*="mention" i]'));
 
-      const preview = lines.slice(1).join(' · ').slice(0, 240);
+      const tailLines = lines.slice(1);
+      const preview = tailLines.join(' · ').slice(0, 240);
       const isCurrentRoom = activeTitle && lowerTitle === activeTitle;
+
+      // Detect whether the latest message was sent by "You" / "คุณ" or is an unsent Draft
+      const hasDraft =
+        tailLines.some((l) => /^(?:draft|แบบร่าง)\s*[:：]/i.test(l)) ||
+        /\b(?:draft|แบบร่าง)\s*[:：]/i.test(aria);
+
+      const repliedByMe =
+        !unread &&
+        !hasDraft &&
+        (tailLines.some((l) => /^(?:you|คุณ)\s*[:：]/i.test(l)) ||
+          /(?:^|[,\s])(?:you|คุณ)\s*[:：]/i.test(aria));
+
+      // Detect group/meeting chat vs 1:1 DM
+      const otherPrefixInPreview = tailLines.some(
+        (l) =>
+          /^[A-Za-z\u0E00-\u0E7F][A-Za-z0-9\u0E00-\u0E7F ._\-]{1,28}[:：]\s+.+/.test(l) &&
+          !/^(?:you|คุณ|draft|แบบร่าง|https?)$/i.test(l.split(/[:：]/)[0].trim())
+      );
+      const isGroupChat =
+        lowerAria.includes('group chat') ||
+        lowerAria.includes('meeting chat') ||
+        lowerAria.includes('การแชทกลุ่ม') ||
+        lowerAria.includes('การแชทการประชุม') ||
+        title.includes(',') ||
+        otherPrefixInPreview;
+
+      // Parse time-of-day from rail lines/aria so we only track recent (today) read-but-unreplied chats
+      const nowDate = new Date();
+      let isRecentToday = false;
+      let lastMessageMs = null;
+      const timeSource = tailLines.join(' ') + ' ' + aria;
+      const hasOldDateMarker =
+        /\b(?:yesterday|เมื่อวาน|mon|tue|wed|thu|fri|sat|sun|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b/i.test(
+          tailLines.join(' ')
+        ) || /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.test(tailLines.join(' '));
+
+      if (!hasOldDateMarker) {
+        const relMin = /\b(\d{1,2})\s*(?:m|min|mins|นาที)\b/i.exec(tailLines.join(' '));
+        const relHr = /\b(\d{1,2})\s*(?:h|hr|hrs|ชม\.?)\b/i.exec(tailLines.join(' '));
+        const todMatch = /\b(\d{1,2}):(\d{2})\s*(AM|PM)?\b/i.exec(tailLines.join(' ') || timeSource);
+        if (/\b(?:just now|now|เมื่อสักครู่)\b/i.test(tailLines.join(' '))) {
+          isRecentToday = true;
+          lastMessageMs = nowDate.getTime();
+        } else if (relMin) {
+          isRecentToday = true;
+          lastMessageMs = nowDate.getTime() - Number(relMin[1]) * 60_000;
+        } else if (relHr) {
+          isRecentToday = true;
+          lastMessageMs = nowDate.getTime() - Number(relHr[1]) * 3600_000;
+        } else if (todMatch) {
+          const t = parseTimeToken(todMatch[1], todMatch[2], todMatch[3]);
+          if (t) {
+            const candidate = new Date(
+              nowDate.getFullYear(),
+              nowDate.getMonth(),
+              nowDate.getDate(),
+              t.h,
+              t.m,
+              0,
+              0
+            );
+            // Guard against future clock skew
+            if (candidate.getTime() <= nowDate.getTime() + 10 * 60_000) {
+              isRecentToday = true;
+              lastMessageMs = candidate.getTime();
+            }
+          }
+        }
+      }
 
       events.push({
         source: 'teams',
@@ -138,6 +208,11 @@
         preview,
         unread,
         mentioned,
+        repliedByMe,
+        hasDraft,
+        isGroupChat,
+        isRecentToday,
+        lastMessageMs,
         ariaLabel: aria.slice(0, 260),
         recentMessages: isCurrentRoom ? activeMsgs : [],
       });
@@ -190,6 +265,25 @@
         lowerAria.startsWith('unread') ||
         lowerAria.includes('ยังไม่ได้อ่าน') ||
         Boolean(row.querySelector('[aria-label*="Unread" i], [aria-label*="ยังไม่ได้อ่าน"]'));
+      const flagged =
+        lowerAria.includes('flagged') ||
+        lowerAria.includes('ตั้งค่าสถานะแล้ว') ||
+        Boolean(row.querySelector('[aria-label*="Unflag" i], [aria-label*="Flagged" i], [aria-label*="เอาค่าสถานะออก"]'));
+      const pinned =
+        lowerAria.includes('pinned') ||
+        lowerAria.includes('ปักหมุดแล้ว') ||
+        Boolean(row.querySelector('[aria-label*="Unpin" i], [aria-label*="เลิกปักหมุด"]'));
+      const hasAttachment =
+        lowerAria.includes('has attachments') ||
+        lowerAria.includes('มีสิ่งที่แนบมา') ||
+        Boolean(row.querySelector('[aria-label*="attachment" i], [aria-label*="สิ่งที่แนบมา"]'));
+      const categories = Array.from(
+        row.querySelectorAll('[data-testid*="category" i], [aria-label*="category" i], [title*="category" i]')
+      )
+        .map((c) => (c.innerText || c.getAttribute('title') || c.getAttribute('aria-label') || '').trim())
+        .filter((c) => c && c.length < 40);
+      const emailMatch = /[a-z0-9._%+-]+@([a-z0-9.-]+\.[a-z]{2,})/i.exec(`${sender} ${aria}`);
+      const senderDomain = emailMatch ? emailMatch[1].toLowerCase() : '';
 
       events.push({
         source: 'outlook',
@@ -197,8 +291,13 @@
         convId,
         title: subject || sender || '(No subject)',
         sender,
+        senderDomain,
         preview: preview || aria.slice(0, 200),
         unread,
+        flagged,
+        pinned,
+        hasAttachment,
+        categories: Array.from(new Set(categories)),
         mentioned: lowerAria.includes('mentioned you') || lowerAria.includes('กล่าวถึงคุณ'),
         ariaLabel: aria.slice(0, 420),
         recentMessages: [],
@@ -692,26 +791,554 @@
       throw new Error(`Unsupported Teams RPC method: ${method}`);
     }
 
+    // Outlook tab helpers for folders, grouping, management, and reply/forward
+    const FOLDER_ALIASES = {
+      inbox: ['inbox', 'กล่องขาเข้า'],
+      drafts: ['drafts', 'แบบร่าง'],
+      sent: ['sent items', 'sent', 'รายการที่ส่ง'],
+      archive: ['archive', 'เก็บถาวร'],
+      deleted: ['deleted items', 'trash', 'รายการที่ลบ'],
+      junk: ['junk email', 'spam', 'อีเมลขยะ'],
+    };
+
+    function getOutlookFolderTreeItems() {
+      const nav =
+        document.querySelector('[data-app-section="NavigationPane"]') ||
+        document.querySelector('[role="navigation"]') ||
+        document;
+      const nodes = Array.from(nav.querySelectorAll('[role="treeitem"]'));
+      const seen = new Set();
+      const out = [];
+      for (const el of nodes) {
+        const raw = (el.innerText || el.getAttribute('title') || '').trim();
+        const aria = (el.getAttribute('aria-label') || '').trim();
+        const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+        let name = lines[0] || aria.split(',')[0] || '';
+        // Strip trailing unread count if glued onto name
+        name = name.replace(/\s+\d+$/, '').trim();
+        if (!name || name.length > 80) continue;
+        const lower = name.toLowerCase();
+        if (lower === 'favorites' || lower === 'folders' || lower === 'รายการโปรด' || lower === 'โฟลเดอร์') continue;
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        const unreadMatch =
+          /\b(\d+)\s*(?:unread|ยังไม่ได้อ่าน)/i.exec(aria) ||
+          (lines[1] && /^\d+$/.test(lines[1]) ? [null, lines[1]] : null);
+        out.push({
+          el,
+          name,
+          unreadCount: unreadMatch ? Number(unreadMatch[1]) : 0,
+          level: Number(el.getAttribute('aria-level') || 1),
+          selected: el.getAttribute('aria-selected') === 'true',
+        });
+      }
+      return out;
+    }
+
+    async function switchOutlookFolder(folderName) {
+      if (!folderName) return false;
+      const target = String(folderName).trim().toLowerCase();
+      const aliases = FOLDER_ALIASES[target] || [target];
+      const folders = getOutlookFolderTreeItems();
+      const match =
+        folders.find((f) => aliases.includes(f.name.toLowerCase())) ||
+        folders.find((f) => aliases.some((a) => f.name.toLowerCase().includes(a)));
+      if (!match) return false;
+      if (!match.selected) {
+        match.el.scrollIntoView({ block: 'center' });
+        match.el.click();
+        await sleep(1100);
+      }
+      return true;
+    }
+
+    function getMailListRows() {
+      return Array.from(
+        document.querySelectorAll(
+          '#MailList [role="option"][data-focusable-row="true"], [data-app-section="MessageList"] [data-convid]'
+        )
+      );
+    }
+
+    async function openContextMenuOnRow(row) {
+      row.scrollIntoView({ block: 'center' });
+      const rect = row.getBoundingClientRect();
+      const cx = Math.round(rect.left + Math.min(rect.width * 0.4, 160));
+      const cy = Math.round(rect.top + rect.height / 2);
+      row.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          button: 2,
+          buttons: 2,
+          clientX: cx,
+          clientY: cy,
+        })
+      );
+      await sleep(320);
+      return Array.from(
+        document.querySelectorAll('[role="menu"] [role="menuitem"], [role="menu"] [role="menuitemcheckbox"], [role="menu"] button')
+      );
+    }
+
+    function closeAnyMenu() {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    }
+
+    function findMenuItemByPatterns(items, patterns) {
+      for (const pat of patterns) {
+        const re = pat instanceof RegExp ? pat : new RegExp(pat, 'i');
+        const found = items.find((el) => {
+          const txt = `${el.innerText || ''} ${el.getAttribute('aria-label') || ''} ${el.getAttribute('title') || ''}`.trim();
+          return re.test(txt);
+        });
+        if (found) return found;
+      }
+      return null;
+    }
+
+    async function applyActionToRow(row, action, { targetFolder = '', category = '' } = {}) {
+      const aria = (row.getAttribute('aria-label') || '').toLowerCase();
+      const isUnread = aria.startsWith('unread') || aria.includes('ยังไม่ได้อ่าน');
+      const isFlagged = aria.includes('flagged') || aria.includes('ตั้งค่าสถานะแล้ว');
+      const isPinned = aria.includes('pinned') || aria.includes('ปักหมุดแล้ว');
+
+      if (action === 'mark_read' && !isUnread) return { status: 'skipped', reason: 'already_read' };
+      if (action === 'mark_unread' && isUnread) return { status: 'skipped', reason: 'already_unread' };
+      if (action === 'flag' && isFlagged) return { status: 'skipped', reason: 'already_flagged' };
+      if (action === 'unflag' && !isFlagged) return { status: 'skipped', reason: 'not_flagged' };
+      if (action === 'pin' && isPinned) return { status: 'skipped', reason: 'already_pinned' };
+      if (action === 'unpin' && !isPinned) return { status: 'skipped', reason: 'not_pinned' };
+
+      // 1) Try inline hover button inside row first for simple actions
+      const inlineSelectorMap = {
+        mark_read: 'button[aria-label*="Mark as read" i], button[title*="Mark as read" i], button[aria-label*="ทำเครื่องหมายว่าอ่านแล้ว"]',
+        mark_unread: 'button[aria-label*="Mark as unread" i], button[title*="Mark as unread" i], button[aria-label*="ทำเครื่องหมายว่ายังไม่ได้อ่าน"]',
+        delete: 'button[aria-label="Delete" i], button[title="Delete" i], button[aria-label="ลบ"]',
+        archive: 'button[aria-label="Archive" i], button[title="Archive" i], button[aria-label="เก็บถาวร"]',
+        flag: 'button[aria-label*="Flag this message" i], button[title*="Flag" i], button[aria-label*="ตั้งค่าสถานะ"]',
+        unflag: 'button[aria-label*="Unflag" i], button[aria-label*="Clear flag" i], button[aria-label*="เอาค่าสถานะออก"]',
+        pin: 'button[aria-label*="Pin" i], button[title*="Pin" i], button[aria-label*="ปักหมุด"]',
+        unpin: 'button[aria-label*="Unpin" i], button[title*="Unpin" i], button[aria-label*="เลิกปักหมุด"]',
+      };
+      if (inlineSelectorMap[action]) {
+        row.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        await sleep(100);
+        const btn = row.querySelector(inlineSelectorMap[action]);
+        if (btn) {
+          btn.click();
+          await sleep(320);
+          return { status: 'done', via: 'row_button' };
+        }
+      }
+
+      // 2) Context menu fallback (works reliably even when Outlook Ribbon is hidden by M365 Lite!)
+      const menuItems = await openContextMenuOnRow(row);
+      if (menuItems.length === 0) {
+        throw new Error(`Could not open Outlook context menu for action "${action}"`);
+      }
+
+      if (action === 'move') {
+        if (!targetFolder) {
+          closeAnyMenu();
+          throw new Error('targetFolder is required for action="move"');
+        }
+        const moveTrigger = findMenuItemByPatterns(menuItems, [/^move\b/i, /move to/i, /ย้าย/]);
+        if (!moveTrigger) {
+          closeAnyMenu();
+          throw new Error('"Move" menu item not found in Outlook context menu');
+        }
+        moveTrigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        moveTrigger.click();
+        await sleep(420);
+        const subItems = Array.from(
+          document.querySelectorAll('[role="menu"] [role="menuitem"], [role="listbox"] [role="option"], [role="dialog"] [role="treeitem"]')
+        );
+        const tf = targetFolder.toLowerCase();
+        const folderOpt =
+          subItems.find((el) => (el.innerText || '').trim().toLowerCase() === tf) ||
+          subItems.find((el) => (el.innerText || '').trim().toLowerCase().includes(tf));
+        if (!folderOpt) {
+          closeAnyMenu();
+          throw new Error(`Target folder "${targetFolder}" not found in Move menu. Call mail_list_folders first.`);
+        }
+        folderOpt.click();
+        await sleep(450);
+        return { status: 'done', via: 'context_menu', targetFolder };
+      }
+
+      if (action === 'categorize') {
+        if (!category) {
+          closeAnyMenu();
+          throw new Error('category is required for action="categorize"');
+        }
+        const catTrigger = findMenuItemByPatterns(menuItems, [/categorize/i, /จัดประเภท/]);
+        if (!catTrigger) {
+          closeAnyMenu();
+          throw new Error('"Categorize" menu item not found in Outlook context menu');
+        }
+        catTrigger.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+        catTrigger.click();
+        await sleep(420);
+        const catItems = Array.from(
+          document.querySelectorAll('[role="menu"] [role="menuitemcheckbox"], [role="menu"] [role="menuitem"]')
+        );
+        const cf = category.toLowerCase();
+        const catOpt =
+          catItems.find((el) => (el.innerText || '').trim().toLowerCase() === cf) ||
+          catItems.find((el) => (el.innerText || '').trim().toLowerCase().includes(cf));
+        if (!catOpt) {
+          closeAnyMenu();
+          throw new Error(`Category "${category}" not found in Categorize menu.`);
+        }
+        catOpt.click();
+        await sleep(350);
+        return { status: 'done', via: 'context_menu', category };
+      }
+
+      const menuPatternMap = {
+        mark_read: [/mark as read/i, /ทำเครื่องหมายว่าอ่านแล้ว/],
+        mark_unread: [/mark as unread/i, /ทำเครื่องหมายว่ายังไม่ได้อ่าน/],
+        archive: [/^archive$/i, /\barchive\b/i, /เก็บถาวร/],
+        delete: [/^delete$/i, /\bdelete\b/i, /^ลบ$/],
+        flag: [/^flag$/i, /\bflag\b/i, /ตั้งค่าสถานะ/],
+        unflag: [/clear flag/i, /unflag/i, /เอาค่าสถานะออก/, /ล้างค่าสถานะ/],
+        pin: [/^pin$/i, /ปักหมุด/],
+        unpin: [/unpin/i, /เลิกปักหมุด/],
+      };
+      const targetItem = findMenuItemByPatterns(menuItems, menuPatternMap[action] || []);
+      if (!targetItem) {
+        closeAnyMenu();
+        throw new Error(`Action "${action}" not found in Outlook context menu`);
+      }
+      targetItem.click();
+      await sleep(380);
+      return { status: 'done', via: 'context_menu' };
+    }
+
     // Outlook tab RPCs
+    if (method === 'mail_list_folders') {
+      const folders = getOutlookFolderTreeItems().map(({ name, unreadCount, level, selected }) => ({
+        name,
+        unreadCount,
+        level,
+        selected,
+      }));
+      return { url: location.href, count: folders.length, folders };
+    }
+
+    if (method === 'mail_create_folder') {
+      const name = String(params.name || '').trim();
+      if (!name) throw new Error('Folder name is required');
+      const existing = getOutlookFolderTreeItems().find(
+        (f) => f.name.toLowerCase() === name.toLowerCase()
+      );
+      if (existing) {
+        return { status: 'already_exists', name: existing.name };
+      }
+      const createBtn =
+        document.querySelector('button[aria-label*="Create new folder" i]') ||
+        document.querySelector('button[title*="Create new folder" i]') ||
+        document.querySelector('button[aria-label*="New folder" i]') ||
+        document.querySelector('button[aria-label*="สร้างโฟลเดอร์ใหม่"]') ||
+        Array.from(document.querySelectorAll('[role="navigation"] button, [role="tree"] button')).find((b) =>
+          /create new folder|new folder|สร้างโฟลเดอร์ใหม่/i.test(b.innerText || b.getAttribute('aria-label') || '')
+        );
+      if (!createBtn) {
+        throw new Error('"Create new folder" button not visible in Outlook folder pane. Make sure the left folder sidebar is visible.');
+      }
+      createBtn.scrollIntoView({ block: 'center' });
+      createBtn.click();
+      await sleep(400);
+      const input =
+        document.querySelector('[role="navigation"] input[type="text"], [role="tree"] input, input[aria-label*="folder" i], input[placeholder*="folder" i]') ||
+        document.activeElement;
+      if (!input || input.tagName !== 'INPUT') {
+        throw new Error('Folder name input did not appear');
+      }
+      input.focus();
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set;
+      if (setter) setter.call(input, name);
+      else input.value = name;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+      await sleep(700);
+      return { status: 'created', name };
+    }
+
     if (method === 'mail_list_emails') {
+      const folder = String(params.folder || 'inbox');
       const limit = Number(params.limit || 20);
       const unreadOnly = Boolean(params.unreadOnly);
-      let emails = scanOutlookMailList(Math.max(limit * 2, 40)).map((e) => ({
+      if (folder && folder.toLowerCase() !== 'inbox') {
+        await switchOutlookFolder(folder);
+      }
+      let emails = scanOutlookMailList(Math.max(limit * 2, 50)).map((e) => ({
         convId: e.convId,
         sender: e.sender,
+        senderDomain: e.senderDomain || undefined,
         subject: e.title,
         preview: e.preview,
         unread: e.unread,
+        flagged: e.flagged || undefined,
+        pinned: e.pinned || undefined,
+        hasAttachment: e.hasAttachment || undefined,
+        categories: e.categories?.length ? e.categories : undefined,
         summary: e.ariaLabel,
       }));
       if (unreadOnly) {
         emails = emails.filter((e) => e.unread);
       }
       return {
-        folder: params.folder || 'inbox',
+        folder,
         url: location.href,
         count: Math.min(emails.length, limit),
         emails: emails.slice(0, limit),
+      };
+    }
+
+    if (method === 'mail_group_emails') {
+      const folder = String(params.folder || 'inbox');
+      const groupBy = String(params.groupBy || 'sender');
+      const limit = Math.max(1, Math.min(Number(params.limit || 40), 80));
+      if (folder && folder.toLowerCase() !== 'inbox') {
+        await switchOutlookFolder(folder);
+      }
+      let emails = scanOutlookMailList(limit);
+      if (params.unreadOnly) emails = emails.filter((e) => e.unread);
+      if (params.flaggedOnly) emails = emails.filter((e) => e.flagged);
+      if (params.hasAttachment) emails = emails.filter((e) => e.hasAttachment);
+      if (params.senderFilter) {
+        const sf = String(params.senderFilter).toLowerCase();
+        emails = emails.filter(
+          (e) =>
+            (e.sender || '').toLowerCase().includes(sf) ||
+            (e.senderDomain || '').toLowerCase().includes(sf) ||
+            (e.ariaLabel || '').toLowerCase().includes(sf)
+        );
+      }
+      if (params.subjectFilter) {
+        const subf = String(params.subjectFilter).toLowerCase();
+        emails = emails.filter(
+          (e) =>
+            (e.title || '').toLowerCase().includes(subf) ||
+            (e.preview || '').toLowerCase().includes(subf)
+        );
+      }
+
+      const groupsMap = new Map();
+      for (const e of emails) {
+        let key = e.sender || '(Unknown sender)';
+        if (groupBy === 'domain') {
+          key = e.senderDomain || (e.sender ? `name:${e.sender}` : '(Unknown)');
+        } else if (groupBy === 'subject') {
+          key = String(e.title || '(No subject)')
+            .replace(/^(?:(?:re|fw|fwd|ตอบกลับ|ส่งต่อ)\s*[:：]\s*)+/i, '')
+            .trim()
+            .slice(0, 80) || '(No subject)';
+        } else if (groupBy === 'category') {
+          key = e.categories && e.categories.length > 0 ? e.categories[0] : 'Uncategorized';
+        } else if (groupBy === 'read_status') {
+          key = e.unread ? 'Unread' : 'Read';
+        }
+        if (!groupsMap.has(key)) {
+          groupsMap.set(key, {
+            key,
+            count: 0,
+            unreadCount: 0,
+            convIds: [],
+            sampleSubjects: [],
+          });
+        }
+        const g = groupsMap.get(key);
+        g.count++;
+        if (e.unread) g.unreadCount++;
+        if (e.convId) g.convIds.push(e.convId);
+        if (g.sampleSubjects.length < 4 && e.title) {
+          g.sampleSubjects.push(e.title.slice(0, 90));
+        }
+      }
+
+      const groups = Array.from(groupsMap.values()).sort((a, b) => b.count - a.count);
+      return {
+        folder,
+        groupBy,
+        totalMatched: emails.length,
+        unreadCount: emails.filter((e) => e.unread).length,
+        flaggedCount: emails.filter((e) => e.flagged).length,
+        groupCount: groups.length,
+        groups,
+      };
+    }
+
+    if (method === 'mail_manage_emails') {
+      const action = String(params.action || '').trim();
+      const convIds = Array.isArray(params.convIds) ? params.convIds.filter(Boolean) : [];
+      const query = String(params.query || '').trim().toLowerCase();
+      const limit = Math.max(1, Math.min(Number(params.limit || 10), 30));
+      const dryRun = Boolean(params.dryRun);
+      const targetFolder = String(params.targetFolder || '').trim();
+      const category = String(params.category || '').trim();
+
+      if (!action) throw new Error('action is required');
+      if (convIds.length === 0 && !query) {
+        throw new Error('Provide convIds (from mail_list_emails / mail_group_emails) or query to match emails');
+      }
+
+      const findMatchingRows = () => {
+        const rows = getMailListRows();
+        const matched = [];
+        for (const row of rows) {
+          const cid = row.getAttribute('data-convid') || '';
+          const txt = `${row.innerText || ''} ${row.getAttribute('aria-label') || ''}`.toLowerCase();
+          const hit =
+            (convIds.length > 0 && cid && convIds.includes(cid)) ||
+            (query && txt.includes(query));
+          if (hit) {
+            matched.push(row);
+            if (matched.length >= limit) break;
+          }
+        }
+        return matched;
+      };
+
+      const initialRows = findMatchingRows();
+      if (dryRun) {
+        return {
+          status: 'dry_run',
+          action,
+          targetFolder: targetFolder || undefined,
+          category: category || undefined,
+          matchedCount: initialRows.length,
+          matched: initialRows.map((r) => ({
+            convId: r.getAttribute('data-convid') || '',
+            summary: (r.getAttribute('aria-label') || r.innerText || '').replace(/\s+/g, ' ').slice(0, 140),
+          })),
+        };
+      }
+
+      const results = [];
+      const processedKeys = new Set();
+      // Re-query each step because delete/archive/move mutates the DOM list
+      for (let i = 0; i < limit; i++) {
+        const currentMatches = findMatchingRows().filter((r) => {
+          const k = r.getAttribute('data-convid') || (r.getAttribute('aria-label') || '').slice(0, 80);
+          return !processedKeys.has(k);
+        });
+        const row = currentMatches[0];
+        if (!row) break;
+        const key = row.getAttribute('data-convid') || (row.getAttribute('aria-label') || '').slice(0, 80);
+        processedKeys.add(key);
+        const summary = (row.getAttribute('aria-label') || row.innerText || '').replace(/\s+/g, ' ').slice(0, 120);
+        try {
+          const r = await applyActionToRow(row, action, { targetFolder, category });
+          results.push({ convId: row.getAttribute('data-convid') || '', summary, ...r });
+        } catch (err) {
+          results.push({
+            convId: row.getAttribute('data-convid') || '',
+            summary,
+            status: 'error',
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+
+      return {
+        action,
+        targetFolder: targetFolder || undefined,
+        category: category || undefined,
+        totalProcessed: results.length,
+        succeeded: results.filter((r) => r.status === 'done').length,
+        skipped: results.filter((r) => r.status === 'skipped').length,
+        failed: results.filter((r) => r.status === 'error').length,
+        results,
+      };
+    }
+
+    if (method === 'mail_reply_or_forward') {
+      const { convId = '', query = '', index = 0, mode = 'reply', to = '', body = '', confirmSend = false } = params;
+      if (!body.trim()) throw new Error('body is required');
+      if (mode === 'forward' && !to.trim()) throw new Error('to (recipient email) is required for mode="forward"');
+
+      const rows = getMailListRows();
+      if (rows.length === 0) throw new Error('Outlook mail list is not visible in this tab');
+      let match = convId ? rows.find((r) => r.getAttribute('data-convid') === convId) : null;
+      if (!match && query) {
+        const q = String(query).toLowerCase();
+        match = rows.find((r) => `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.toLowerCase().includes(q));
+      }
+      if (!match) match = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
+      if (!match) throw new Error('Matching email not found');
+
+      match.scrollIntoView({ block: 'center' });
+      match.click();
+      await sleep(1200);
+
+      const pane =
+        document.querySelector('#ReadingPaneContainerId') ||
+        document.querySelector('[data-app-section="MailReadCompose"]') ||
+        document;
+
+      const btnSelectors = {
+        reply: 'button[aria-label="Reply" i], button[title="Reply" i], button[aria-label="ตอบกลับ"], button[title="ตอบกลับ"]',
+        reply_all: 'button[aria-label="Reply all" i], button[title="Reply all" i], button[aria-label="ตอบกลับทั้งหมด"], button[title="ตอบกลับทั้งหมด"]',
+        forward: 'button[aria-label="Forward" i], button[title="Forward" i], button[aria-label="ส่งต่อ"], button[title="ส่งต่อ"]',
+      };
+      const actionBtn = pane.querySelector(btnSelectors[mode] || btnSelectors.reply);
+      if (!actionBtn) throw new Error(`Could not find "${mode}" button in Outlook Reading Pane`);
+      actionBtn.click();
+      await sleep(900);
+
+      if (mode === 'forward' && to.trim()) {
+        const toInput =
+          pane.querySelector('input[aria-label="To" i], div[aria-label="To" i][contenteditable="true"], input[aria-label="ถึง"]');
+        if (toInput) {
+          toInput.focus();
+          if (toInput.tagName === 'INPUT') {
+            toInput.value = to.trim();
+            toInput.dispatchEvent(new Event('input', { bubbles: true }));
+          } else {
+            document.execCommand('insertText', false, to.trim());
+          }
+          toInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+          await sleep(400);
+        }
+      }
+
+      const editor =
+        pane.querySelector('[role="textbox"][contenteditable="true"][aria-label*="Message body" i]') ||
+        pane.querySelector('[role="textbox"][contenteditable="true"]') ||
+        document.querySelector('[data-app-section="MailReadCompose"] [role="textbox"][contenteditable="true"]');
+      if (!editor) throw new Error('Outlook compose editor did not open');
+
+      editor.focus();
+      document.execCommand('insertText', false, body);
+      await sleep(500);
+
+      if (!confirmSend) {
+        return {
+          status: 'draft_ready',
+          sent: false,
+          mode,
+          convId: match.getAttribute('data-convid') || '',
+          to: to || undefined,
+          note: `Inserted ${mode} draft into Outlook compose box (not sent). Pass confirmSend=true to send.`,
+        };
+      }
+
+      const sendBtn =
+        pane.querySelector('button[aria-label="Send" i], button[title^="Send" i], button[aria-label="ส่ง"], button[data-testid="ComposeSendButton"]') ||
+        document.querySelector('button[aria-label="Send" i], button[aria-label="ส่ง"]');
+      if (!sendBtn) throw new Error('Outlook Send button not found');
+      sendBtn.click();
+      await sleep(800);
+      return {
+        status: 'sent',
+        sent: true,
+        mode,
+        convId: match.getAttribute('data-convid') || '',
+        to: to || undefined,
       };
     }
 

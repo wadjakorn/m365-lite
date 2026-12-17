@@ -810,6 +810,11 @@ summary:focus-visible {
   color: var(--warn-text);
 }
 
+.badge.unreplied {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .badge.meeting {
   background: var(--info-soft);
   color: var(--info-text);
