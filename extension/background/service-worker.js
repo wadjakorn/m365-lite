@@ -38,6 +38,18 @@ import {
 } from './rules.js';
 
 const HEARTBEAT_ALARM = 'm365_proactive_heartbeat';
+let digestGenerating = false;
+let digestGeneratingStartedAt = 0;
+
+function isDigestGeneratingNow() {
+  if (!digestGenerating) return false;
+  if (Date.now() - digestGeneratingStartedAt > 180_000) {
+    digestGenerating = false;
+    digestGeneratingStartedAt = 0;
+    return false;
+  }
+  return true;
+}
 const PRUNE_ALARM = 'm365_proactive_prune';
 const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -586,6 +598,7 @@ async function buildDigestPayload(configOverride) {
     meetings: todaysMeetings,
     aiSummary: cachedAiDigest,
     aiSummaryUpToDate,
+    generating: isDigestGeneratingNow(),
   };
 }
 
@@ -1346,12 +1359,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return { ...cachedAiDigest, ok: true, cached: true };
         }
 
-        const aiSummary = await generateDigestSummary(items, todaysMeetings, config);
-        aiSummary.fingerprint = fingerprint;
-        await setMeta('lastAiDigest', aiSummary);
-        await setMeta('lastLlmError', null);
+        if (isDigestGeneratingNow()) {
+          return { ok: true, inProgress: true };
+        }
+
+        digestGenerating = true;
+        digestGeneratingStartedAt = Date.now();
         broadcastInboxUpdated();
-        return { ...aiSummary, cached: false };
+        try {
+          const aiSummary = await generateDigestSummary(items, todaysMeetings, config);
+          aiSummary.fingerprint = fingerprint;
+          await setMeta('lastAiDigest', aiSummary);
+          await setMeta('lastLlmError', null);
+          return { ...aiSummary, cached: false };
+        } finally {
+          digestGenerating = false;
+          digestGeneratingStartedAt = 0;
+          broadcastInboxUpdated();
+        }
       }
 
       case 'M365_PROBE_RELAY':

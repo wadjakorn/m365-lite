@@ -36,6 +36,7 @@
   let readingFullContext = false;
   let openCardNoteIds = new Set();
   let chatBusy = false;
+  let digestBusy = false;
   let detectedClis = [];
   let toastTimer = null;
 
@@ -467,6 +468,11 @@
     document.getElementById('cnt-done').textContent = String(
       items.filter((i) => i.status === 'done').length
     );
+    const digestNavBtn = document.querySelector('#primary-nav [data-mode="digest"]');
+    if (digestNavBtn) {
+      const isDigestGen = digestBusy || Boolean(state.digest?.generating);
+      digestNavBtn.textContent = isDigestGen ? '📊 Digest ⏳' : '📊 Digest';
+    }
   }
 
   function resolveMessageContext(msg, focusedItem, allItems) {
@@ -923,9 +929,20 @@
     document.getElementById('kpi-overdue').textContent = String(d.counts?.overdue || 0);
     document.getElementById('kpi-meetings').textContent = String(d.counts?.meetings || 0);
 
+    const isGenerating = digestBusy || Boolean(d.generating);
     const genBtn = document.getElementById('btn-gen-digest');
     const statusBadge = document.getElementById('digest-ai-status');
-    if (d.aiSummary && d.aiSummary.summary) {
+
+    if (isGenerating) {
+      statusBadge.classList.remove('hidden');
+      statusBadge.textContent = '⏳ Generating';
+      statusBadge.className = 'badge src';
+      genBtn.disabled = true;
+      genBtn.className = 'btn ghost small';
+      genBtn.textContent = 'Generating...';
+      genBtn.title = 'Generating Executive Briefing in background';
+    } else if (d.aiSummary && d.aiSummary.summary) {
+      genBtn.disabled = false;
       if (d.aiSummaryUpToDate) {
         statusBadge.classList.remove('hidden');
         statusBadge.textContent = '✓ Up to date';
@@ -944,6 +961,7 @@
         genBtn.title = 'New messages/meetings detected — click to refresh summary';
       }
     } else {
+      genBtn.disabled = false;
       statusBadge.classList.add('hidden');
       genBtn.className = 'btn primary small';
       genBtn.textContent = '✦ AI Summary';
@@ -952,6 +970,9 @@
     }
 
     const aiBody = document.getElementById('digest-ai-body');
+    const loaderHtml = isGenerating
+      ? `<div class="digest-loader"><span class="digest-spinner"></span><span>กำลังสร้าง Executive Briefing ด้วย AI... (สลับไปแท็บอื่นรอได้เลย)</span></div>`
+      : '';
     if (d.aiSummary && d.aiSummary.summary) {
       const hl = (d.aiSummary.highlights || [])
         .map((h) => `<li>${escapeHtml(h)}</li>`)
@@ -960,10 +981,13 @@
         .map((a) => `<li>${escapeHtml(a)}</li>`)
         .join('');
       aiBody.innerHTML = `
+        ${loaderHtml}
+        <div class="${isGenerating ? 'digest-stale-body' : ''}">
         <div class="digest-headline">${escapeHtml(d.aiSummary.headline || 'Executive Briefing')}</div>
         <div>${escapeHtml(d.aiSummary.summary)}</div>
         ${hl ? `<div class="digest-section-title">Highlights</div><ul class="digest-bullets">${hl}</ul>` : ''}
         ${acts ? `<div class="digest-section-title">Next Actions</div><ul class="digest-bullets">${acts}</ul>` : ''}
+        </div>
         <div class="digest-ai-foot">
           <span class="hint">Generated ${escapeHtml(formatRelativeTime(d.aiSummary.generatedAt))} via ${escapeHtml(d.aiSummary.provider || 'LLM')}</span>
           <div class="digest-row-actions">
@@ -1006,7 +1030,7 @@
       });
     } else {
       const hasLlm = state.config?.llm?.provider && state.config.llm.provider !== 'none';
-      aiBody.innerHTML = `<p class="hint">${
+      aiBody.innerHTML = loaderHtml || `<p class="hint">${
         hasLlm
           ? 'Click "✦ AI Summary" to generate a Morning/EOD executive briefing.'
           : 'Configure an LLM provider (or Local Relay CLI) in ⚙ Settings to enable AI Executive Summary.'
@@ -1753,21 +1777,30 @@
     }
   });
 
-  // Digest binding (uses smart fingerprint cache; forces only when user explicitly clicks Regenerate)
+  // Digest binding (uses smart fingerprint cache; persists loader across tab switches & refreshes)
   document.getElementById('btn-gen-digest').addEventListener('click', async (e) => {
+    if (digestBusy || state.digest?.generating) return;
     const btn = e.currentTarget;
     const force = btn.dataset.force === '1';
-    const origText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = 'Generating...';
-    const res = await sendBg({ type: 'M365_GENERATE_DIGEST_AI', force });
-    btn.disabled = false;
-    btn.textContent = origText;
-    if (res && res.ok) {
-      showToast(res.cached ? 'Already up to date (no new changes)' : 'Executive summary updated');
+    digestBusy = true;
+    renderCounts();
+    renderDigestPanel();
+    try {
+      const res = await sendBg({ type: 'M365_GENERATE_DIGEST_AI', force });
+      digestBusy = false;
+      if (res && res.ok) {
+        if (!res.inProgress) {
+          showToast(res.cached ? 'Already up to date (no new changes)' : 'Executive summary updated');
+        }
+        await refresh();
+      } else {
+        await refresh();
+        showToast(res?.error || 'Could not generate AI summary');
+      }
+    } catch (err) {
+      digestBusy = false;
       await refresh();
-    } else {
-      showToast(res?.error || 'Could not generate AI summary');
+      showToast(err instanceof Error ? err.message : 'Could not generate AI summary');
     }
   });
 
