@@ -2,6 +2,7 @@
   color-scheme: dark;
   --bg: #111216;
   --surface: #191b21;
+  --card: #191b21;
   --surface-2: #22242d;
   --border: rgba(255, 255, 255, 0.08);
   --text: #f4f4f5;
@@ -772,12 +773,11 @@ h3 {
 }
 
 .chat-bubble {
-  max-width: 92%;
+  max-width: 94%;
   padding: 8px 10px;
   border-radius: 10px;
   font-size: 12px;
-  line-height: 1.45;
-  white-space: pre-wrap;
+  line-height: 1.48;
   word-break: break-word;
 }
 
@@ -955,4 +955,326 @@ h3 {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+/* ---- Round 1 Chat Upgrade: Threads, Focus Card, Notes, Quote-Reply & Markdown ---- */
+
+.chat-thread-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.chat-thread-select {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 5px 7px;
+  font-size: 11.5px;
+  font-family: inherit;
+}
+
+.chat-focus-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chat-focus-card.focused {
+  border-color: rgba(99, 102, 241, 0.48);
+  background: linear-gradient(180deg, rgba(99, 102, 241, 0.11), rgba(25, 27, 33, 0.96));
+}
+
+.chat-focus-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.chat-focus-select {
+  flex: 1;
+  min-width: 140px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 4px 6px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.chat-focus-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.chat-focus-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 2px;
+}
+
+.chat-focus-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.chat-focus-preview {
+  font-size: 11px;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.badge.ctx {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.32);
+}
+
+/* Notes strip (shared between Chat Focus Card & Inbox Cards) */
+.chat-notes-strip {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.chat-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.chat-notes-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 92px;
+  overflow-y: auto;
+}
+
+.note-chip {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.24);
+  border-radius: 7px;
+  padding: 4px 7px;
+  font-size: 11px;
+  color: #fde68a;
+  line-height: 1.35;
+}
+
+.note-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.note-del {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 0 2px;
+  line-height: 1;
+}
+
+.note-del:hover {
+  color: #fca5a5;
+}
+
+.note-form {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.note-form input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  padding: 4px 7px;
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.card-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+/* Quote-Reply bar & inline quoted block */
+.chat-reply-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(99, 102, 241, 0.14);
+  border-left: 3px solid var(--accent);
+  font-size: 11px;
+}
+
+.chat-reply-snippet {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+
+.chat-reply-label {
+  color: #a5b4fc;
+  font-weight: 600;
+  margin-right: 4px;
+}
+
+.chat-quote-block {
+  border-left: 2px solid rgba(165, 180, 252, 0.75);
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 4px;
+  padding: 4px 7px;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: #c7d2fe;
+}
+
+.chat-bubble-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+
+.chat-bubble-footer .chat-meta {
+  margin-top: 0;
+}
+
+.chat-bubble-actions {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.bubble-act-btn {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 2px 6px;
+  font-size: 10px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.bubble-act-btn:hover {
+  border-color: rgba(99, 102, 241, 0.55);
+  color: var(--text);
+}
+
+/* Safe Markdown rendering inside chat bubbles */
+.md-content p {
+  margin: 0 0 6px 0;
+}
+
+.md-content p:last-child {
+  margin-bottom: 0;
+}
+
+.md-content strong {
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.md-content em {
+  font-style: italic;
+}
+
+.md-content code {
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: #e0e7ff;
+}
+
+.md-content pre {
+  background: #09090b;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 8px;
+  margin: 5px 0;
+  overflow-x: auto;
+}
+
+.md-content pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+  color: #d4d4d8;
+  white-space: pre;
+}
+
+.md-content ul,
+.md-content ol {
+  margin: 4px 0 6px 18px;
+  padding: 0;
+}
+
+.md-content li {
+  margin: 2px 0;
+}
+
+.md-content blockquote {
+  border-left: 2px solid var(--accent);
+  margin: 4px 0;
+  padding: 2px 8px;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 0 4px 4px 0;
+}
+
+.md-content h3,
+.md-content h4 {
+  font-size: 12.5px;
+  font-weight: 700;
+  margin: 6px 0 4px 0;
+  color: #ffffff;
 }

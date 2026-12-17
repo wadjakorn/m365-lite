@@ -65,12 +65,39 @@
 
       <!-- INTERACTIVE CHAT PANEL -->
       <section id="chat-panel" class="chat-panel hidden">
-        <div class="chat-header-bar">
-          <div id="chat-context-pill" class="chat-context-pill">
-            <span id="chat-context-label">Context: All Inbox + Calendar</span>
-            <button id="btn-chat-unpin" class="link-btn hidden" type="button" title="Clear pinned item">×</button>
+        <div class="chat-thread-bar">
+          <select id="chat-thread-select" class="chat-thread-select" title="Switch chat thread"></select>
+          <button id="btn-chat-new-thread" class="btn ghost small" type="button" title="Create new topic thread">+ New</button>
+          <button id="btn-chat-clear" class="btn ghost small" type="button" title="Clear messages in this thread">Clear</button>
+          <button id="btn-chat-delete-thread" class="btn ghost small danger hidden" type="button" title="Delete this thread">✕</button>
+        </div>
+
+        <div id="chat-focus-card" class="chat-focus-card">
+          <div class="chat-focus-top">
+            <select id="chat-focus-select" class="chat-focus-select" title="Select which email/chat Agent focuses on"></select>
+            <div id="chat-focus-actions" class="chat-focus-actions hidden">
+              <button id="btn-chat-open-item" class="btn ghost small" type="button" title="Open this item in Teams or Outlook">Open</button>
+              <button id="btn-chat-read-full" class="btn ghost small" type="button" title="Fetch full email body or recent Teams messages from open tab">📄 Read Full</button>
+            </div>
           </div>
-          <button id="btn-chat-clear" class="link-btn" type="button">Clear</button>
+
+          <div id="chat-focus-detail" class="chat-focus-detail hidden">
+            <div id="chat-focus-badges" class="badges"></div>
+            <div id="chat-focus-title" class="chat-focus-title"></div>
+            <div id="chat-focus-preview" class="chat-focus-preview"></div>
+          </div>
+
+          <div class="chat-notes-strip">
+            <div class="chat-notes-head">
+              <span id="chat-notes-title" class="chat-notes-title">📌 Notes (0)</span>
+              <button id="btn-chat-toggle-note" class="link-btn" type="button">+ Add Note</button>
+            </div>
+            <div id="chat-notes-list" class="notes-list hidden"></div>
+            <form id="chat-note-form" class="note-form hidden">
+              <input id="chat-note-input" type="text" placeholder="Save decision, deadline, or context for Agent..." />
+              <button class="btn primary small" type="submit">Save</button>
+            </form>
+          </div>
         </div>
 
         <div id="chat-messages" class="chat-messages"></div>
@@ -80,6 +107,14 @@
           <button class="qchip" data-prompt="มีรายการไหนที่ยังไม่ได้ตอบและควรรีบติดตามบ้าง" type="button">ที่ยังไม่ตอบ</button>
           <button class="qchip" data-prompt="สรุปตารางประชุมวันนี้และสิ่งที่ต้องเตรียม" type="button">สรุปประชุมวันนี้</button>
           <button class="qchip" data-prompt="ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย" type="button">ร่างคำตอบ</button>
+        </div>
+
+        <div id="chat-reply-bar" class="chat-reply-bar hidden">
+          <div class="chat-reply-snippet">
+            <span class="chat-reply-label">↩ Replying to:</span>
+            <span id="chat-reply-text"></span>
+          </div>
+          <button id="btn-chat-cancel-reply" class="link-btn" type="button" title="Cancel reply">✕</button>
         </div>
 
         <form id="chat-form" class="chat-composer">

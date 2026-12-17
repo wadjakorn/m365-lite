@@ -28,8 +28,12 @@
 
   let currentFilter = 'active';
   let state = { items: [], status: null, config: null, digest: null };
-  let chatHistory = [];
-  let pinnedChatItemId = null;
+  let chatThreads = [];
+  let activeThreadId = 'general';
+  let generalNotes = [];
+  let replyToMsg = null;
+  let readingFullContext = false;
+  let openCardNoteIds = new Set();
   let chatBusy = false;
   let detectedClis = [];
   let toastTimer = null;
@@ -61,6 +65,132 @@
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
+  }
+
+  function formatInlineMd(rawLine) {
+    const inlineCodes = [];
+    let s = escapeHtml(rawLine);
+    s = s.replace(/`([^`]+)`/g, (_, code) => {
+      const idx = inlineCodes.length;
+      inlineCodes.push(`<code>${code}</code>`);
+      return `\u0000IC${idx}\u0000`;
+    });
+    s = s.replace(/\*\*([^\n*]+(?:\*(?!\*)[^\n*]*)*)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/(^|[\s(\[])\*([^\s*][^\n*]*?)\*(?=[\s).,!?:;\]]|$)/g, '$1<em>$2</em>');
+    s = s.replace(/\u0000IC(\d+)\u0000/g, (_, idx) => inlineCodes[Number(idx)] || '');
+    return s;
+  }
+
+  function renderMarkdownSafe(text) {
+    const src = String(text || '').replace(/\r\n/g, '\n');
+    const codeBlocks = [];
+    const withPlaceholders = src.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_, code) => {
+      const idx = codeBlocks.length;
+      codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+      return `\n\u0000CB${idx}\u0000\n`;
+    });
+
+    const lines = withPlaceholders.split('\n');
+    const out = [];
+    let listType = null;
+    let paraLines = [];
+
+    const flushPara = () => {
+      if (paraLines.length > 0) {
+        out.push(`<p>${paraLines.map(formatInlineMd).join('<br />')}</p>`);
+        paraLines = [];
+      }
+    };
+    const closeList = () => {
+      if (listType) {
+        out.push(listType === 'ol' ? '</ol>' : '</ul>');
+        listType = null;
+      }
+    };
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      const cbMatch = trimmed.match(/^\u0000CB(\d+)\u0000$/);
+      if (cbMatch) {
+        flushPara();
+        closeList();
+        out.push(codeBlocks[Number(cbMatch[1])] || '');
+        continue;
+      }
+      if (!trimmed) {
+        flushPara();
+        closeList();
+        continue;
+      }
+      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+      if (hMatch) {
+        flushPara();
+        closeList();
+        const tag = hMatch[1].length <= 2 ? 'h3' : 'h4';
+        out.push(`<${tag}>${formatInlineMd(hMatch[2])}</${tag}>`);
+        continue;
+      }
+      const bqMatch = trimmed.match(/^>\s?(.*)$/);
+      if (bqMatch) {
+        flushPara();
+        closeList();
+        out.push(`<blockquote>${formatInlineMd(bqMatch[1])}</blockquote>`);
+        continue;
+      }
+      const ulMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+      if (ulMatch) {
+        flushPara();
+        if (listType !== 'ul') {
+          closeList();
+          out.push('<ul>');
+          listType = 'ul';
+        }
+        out.push(`<li>${formatInlineMd(ulMatch[1])}</li>`);
+        continue;
+      }
+      const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+      if (olMatch) {
+        flushPara();
+        if (listType !== 'ol') {
+          closeList();
+          out.push('<ol>');
+          listType = 'ol';
+        }
+        out.push(`<li>${formatInlineMd(olMatch[1])}</li>`);
+        continue;
+      }
+      closeList();
+      paraLines.push(rawLine);
+    }
+    flushPara();
+    closeList();
+    return out.join('');
+  }
+
+  function getActiveThread() {
+    return (
+      chatThreads.find((t) => t.id === activeThreadId) ||
+      chatThreads.find((t) => t.id === 'general') ||
+      chatThreads[0] || {
+        id: 'general',
+        kind: 'general',
+        title: 'General Inbox',
+        itemId: null,
+        messages: [],
+      }
+    );
+  }
+
+  function renderReplyBar() {
+    const bar = document.getElementById('chat-reply-bar');
+    const txt = document.getElementById('chat-reply-text');
+    if (replyToMsg && replyToMsg.text) {
+      txt.textContent = replyToMsg.text.replace(/\s+/g, ' ').slice(0, 120);
+      bar.classList.remove('hidden');
+    } else {
+      bar.classList.add('hidden');
+      txt.textContent = '';
+    }
   }
 
   function formatRelativeTime(ts) {
@@ -328,41 +458,186 @@
   }
 
   function renderChatPanel() {
-    const pinnedItem = pinnedChatItemId
-      ? (state.items || []).find((i) => i.id === pinnedChatItemId)
-      : null;
+    const thread = getActiveThread();
+    activeThreadId = thread.id;
+    const allItems = state.items || [];
+    const focusedItem = thread.itemId ? allItems.find((i) => i.id === thread.itemId) || null : null;
 
-    const ctxLabel = document.getElementById('chat-context-label');
-    const unpinBtn = document.getElementById('btn-chat-unpin');
-    if (pinnedItem) {
-      ctxLabel.textContent = `Focus: ${pinnedItem.title}`;
-      unpinBtn.classList.remove('hidden');
-    } else {
-      pinnedChatItemId = null;
-      ctxLabel.textContent = 'Context: All Inbox + Calendar';
-      unpinBtn.classList.add('hidden');
+    // 1) Thread Switcher
+    const threadSel = document.getElementById('chat-thread-select');
+    threadSel.innerHTML = '';
+    const sortedThreads = [...(chatThreads.length ? chatThreads : [thread])].sort((a, b) => {
+      if (a.id === 'general') return -1;
+      if (b.id === 'general') return 1;
+      return (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+    for (const t of sortedThreads) {
+      const opt = document.createElement('option');
+      opt.value = t.id;
+      const count = Array.isArray(t.messages) ? t.messages.length : 0;
+      const icon = t.id === 'general' ? '🌐' : t.kind === 'item' ? '📌' : '💬';
+      const title = (t.title || 'Untitled').slice(0, 38);
+      opt.textContent = `${icon} ${title}${count > 0 ? ` (${count})` : ''}`;
+      threadSel.appendChild(opt);
+    }
+    threadSel.value = thread.id;
+
+    const delThreadBtn = document.getElementById('btn-chat-delete-thread');
+    delThreadBtn.classList.toggle('hidden', thread.id === 'general');
+
+    // 2) Focus Selector & Prominent Focus Card
+    const focusSel = document.getElementById('chat-focus-select');
+    focusSel.innerHTML = '';
+    const genOpt = document.createElement('option');
+    genOpt.value = '';
+    genOpt.textContent = '🌐 All Inbox + Calendar (General)';
+    focusSel.appendChild(genOpt);
+
+    const selectableItems = allItems
+      .filter((i) => i.status !== 'done' && i.priority !== 'noise')
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    if (focusedItem && !selectableItems.some((i) => i.id === focusedItem.id)) {
+      selectableItems.unshift(focusedItem);
+    }
+    for (const it of selectableItems.slice(0, 40)) {
+      const opt = document.createElement('option');
+      opt.value = it.id;
+      const src = it.source === 'teams' ? 'Teams' : 'Outlook';
+      opt.textContent = `[${it.priority} · ${src}] ${(it.title || '').slice(0, 44)}`;
+      focusSel.appendChild(opt);
+    }
+    focusSel.value = focusedItem ? focusedItem.id : '';
+
+    const focusCard = document.getElementById('chat-focus-card');
+    const focusActions = document.getElementById('chat-focus-actions');
+    const focusDetail = document.getElementById('chat-focus-detail');
+    focusCard.classList.toggle('focused', Boolean(focusedItem));
+    focusActions.classList.toggle('hidden', !focusedItem);
+    focusDetail.classList.toggle('hidden', !focusedItem);
+
+    if (focusedItem) {
+      const pClass = focusedItem.priority === 'P0' ? 'p0' : focusedItem.priority === 'P1' ? 'p1' : 'p2';
+      const fullBadge = focusedItem.fullContext
+        ? `<span class="badge ctx" title="Full content cached (${focusedItem.fullContext.length} chars)">📄 Full Context</span>`
+        : '';
+      document.getElementById('chat-focus-badges').innerHTML = `
+        <span class="badge ${pClass}">${escapeHtml(focusedItem.priority)}</span>
+        <span class="badge src">${focusedItem.source === 'teams' ? 'Teams' : 'Outlook'}</span>
+        ${focusedItem.isVip ? '<span class="badge vip">VIP</span>' : ''}
+        ${fullBadge}
+      `;
+      document.getElementById('chat-focus-title').textContent = focusedItem.title || '';
+      const senderPrefix = focusedItem.sender ? `From: ${focusedItem.sender} · ` : '';
+      document.getElementById('chat-focus-preview').textContent = `${senderPrefix}${focusedItem.summary || focusedItem.preview || ''}`;
+
+      const readFullBtn = document.getElementById('btn-chat-read-full');
+      readFullBtn.disabled = readingFullContext;
+      readFullBtn.textContent = readingFullContext
+        ? 'Reading...'
+        : focusedItem.fullContext
+        ? '↻ Refresh Full'
+        : '📄 Read Full';
     }
 
+    // 3) Notes strip
+    const activeNotes = focusedItem
+      ? Array.isArray(focusedItem.notes)
+        ? focusedItem.notes
+        : []
+      : Array.isArray(generalNotes)
+      ? generalNotes
+      : [];
+    document.getElementById('chat-notes-title').textContent = focusedItem
+      ? `📌 Item Notes (${activeNotes.length})`
+      : `📌 General Notes (${activeNotes.length})`;
+
+    const notesListEl = document.getElementById('chat-notes-list');
+    notesListEl.innerHTML = '';
+    notesListEl.classList.toggle('hidden', activeNotes.length === 0);
+    for (const n of activeNotes) {
+      const chip = document.createElement('div');
+      chip.className = 'note-chip';
+      chip.innerHTML = `
+        <span class="note-text">${escapeHtml(n.text)}</span>
+        <button class="note-del" type="button" title="Delete note">✕</button>
+      `;
+      chip.querySelector('.note-del').addEventListener('click', async () => {
+        const res = await sendBg({
+          type: 'M365_DELETE_NOTE',
+          itemId: focusedItem ? focusedItem.id : null,
+          noteId: n.id,
+        });
+        if (res && res.ok) {
+          showToast('Note removed');
+          await refresh();
+        }
+      });
+      notesListEl.appendChild(chip);
+    }
+
+    // 4) Dynamic Quick Chips
+    const chipsEl = document.getElementById('chat-quick-chips');
+    const chipList = focusedItem
+      ? [
+          { label: 'สรุปประเด็น', prompt: 'สรุปประเด็นสำคัญและสิ่งที่อีกฝ่ายต้องการจากรายการนี้ให้หน่อย' },
+          { label: 'ร่างคำตอบสุภาพ', prompt: 'ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย' },
+          { label: 'ขอรายละเอียดเพิ่ม', prompt: 'ช่วยร่างคำตอบรับทราบและขอรายละเอียดเพิ่มเติมหน่อย' },
+          { label: 'Action ที่ต้องทำ', prompt: 'แยก action items และกำหนดเวลาจากรายการนี้ให้หน่อย' },
+        ]
+      : [
+          { label: 'สรุปเรื่องด่วน', prompt: 'สรุปเรื่องด่วนและงานที่ต้องทำวันนี้ให้หน่อย' },
+          { label: 'ที่ยังไม่ตอบ', prompt: 'มีรายการไหนที่ยังไม่ได้ตอบและควรรีบติดตามบ้าง' },
+          { label: 'สรุปประชุมวันนี้', prompt: 'สรุปตารางประชุมวันนี้และสิ่งที่ต้องเตรียม' },
+          { label: 'ร่างคำตอบ', prompt: 'ร่างคำตอบแบบสุภาพ กระชับ ให้หน่อย' },
+        ];
+    chipsEl.innerHTML = chipList
+      .map((c) => `<button class="qchip" data-prompt="${escapeHtml(c.prompt)}" type="button">${escapeHtml(c.label)}</button>`)
+      .join('');
+
+    renderReplyBar();
+
+    // 5) Messages
     const box = document.getElementById('chat-messages');
     box.innerHTML = '';
+    const messages = Array.isArray(thread.messages) ? thread.messages : [];
 
-    if (chatHistory.length === 0) {
+    if (messages.length === 0) {
       const hasLlm = state.config?.llm?.provider && state.config.llm.provider !== 'none';
       const welcome = document.createElement('div');
       welcome.className = 'chat-bubble assistant';
-      welcome.textContent = hasLlm
-        ? 'สวัสดีครับ! ถามสรุปแชท/เมล/ประชุมวันนี้ หรือให้ช่วยร่างคำตอบได้เลย (กดปุ่ม 💬 Ask บนการ์ดเพื่อเจาะจงข้อความนั้นก็ได้ครับ)'
-        : 'ตั้งค่า LLM Provider หรือ Local Relay CLI ใน ⚙ Settings ก่อน เพื่อเริ่มคุยกับ Agent ในช่องแชทนี้ครับ';
+      if (!hasLlm) {
+        welcome.textContent = 'ตั้งค่า LLM Provider หรือ Local Relay CLI ใน ⚙ Settings ก่อน เพื่อเริ่มคุยกับ Agent ในช่องแชทนี้ครับ';
+      } else if (focusedItem) {
+        welcome.textContent = `กำลังโฟกัสที่ "${focusedItem.title}" (${focusedItem.source === 'teams' ? 'Teams' : 'Outlook'}) — ถามสรุป ให้ร่างคำตอบ หรือกด 📄 Read Full เพื่อดึงเนื้อหาเต็มจากแท็บมาวิเคราะห์ได้เลยครับ`;
+      } else {
+        welcome.textContent = 'สวัสดีครับ! ถามสรุปแชท/เมล/ประชุมวันนี้ หรือเลือกเมล/แชทจากช่อง Focus ด้านบนเพื่อเจาะจงคุยได้เลยครับ';
+      }
       box.appendChild(welcome);
       return;
     }
 
-    for (const msg of chatHistory) {
+    for (const msg of messages) {
       const bubble = document.createElement('div');
       bubble.className = `chat-bubble ${msg.role === 'user' ? 'user' : 'assistant'}`;
-      bubble.innerHTML = `<div>${escapeHtml(msg.text)}</div>`;
+
+      if (msg.quoteText) {
+        const qb = document.createElement('div');
+        qb.className = 'chat-quote-block';
+        qb.textContent = `↩ ${msg.quoteText}`;
+        bubble.appendChild(qb);
+      }
+
+      const body = document.createElement('div');
+      body.className = 'md-content';
+      if (msg.role === 'assistant') {
+        body.innerHTML = renderMarkdownSafe(msg.text);
+      } else {
+        body.innerHTML = `<p>${escapeHtml(msg.text).replace(/\n/g, '<br />')}</p>`;
+      }
+      bubble.appendChild(body);
 
       if (msg.role === 'assistant' && msg.suggestedDraft) {
+        const draftTargetId = msg.targetItemId || focusedItem?.id || null;
         const draftCard = document.createElement('div');
         draftCard.className = 'chat-draft-card';
         draftCard.innerHTML = `
@@ -371,7 +646,7 @@
           <div class="chat-draft-actions">
             <button class="btn ghost small" data-act="copy" type="button">Copy</button>
             ${
-              msg.targetItemId
+              draftTargetId
                 ? '<button class="btn primary small" data-act="insert" type="button">Insert Draft</button>'
                 : ''
             }
@@ -382,11 +657,11 @@
           showToast('Draft copied');
         });
         const ins = draftCard.querySelector('[data-act="insert"]');
-        if (ins) {
+        if (ins && draftTargetId) {
           ins.addEventListener('click', async () => {
             const res = await sendBg({
               type: 'M365_INSERT_DRAFT',
-              id: msg.targetItemId,
+              id: draftTargetId,
               text: msg.suggestedDraft,
             });
             showToast(res.ok ? res.note || 'Draft inserted' : res.error || 'Insert failed');
@@ -395,12 +670,53 @@
         bubble.appendChild(draftCard);
       }
 
+      const footer = document.createElement('div');
+      footer.className = 'chat-bubble-footer';
+
       const meta = document.createElement('div');
       meta.className = 'chat-meta';
-      meta.textContent = `${msg.pinnedTitle ? `[${msg.pinnedTitle}] · ` : ''}${formatRelativeTime(msg.at)}${
+      meta.textContent = `${formatRelativeTime(msg.at)}${
         msg.role === 'assistant' && msg.model ? ` · ${msg.model}` : ''
       }`;
-      bubble.appendChild(meta);
+      footer.appendChild(meta);
+
+      if (msg.id !== 'tmp') {
+        const acts = document.createElement('div');
+        acts.className = 'chat-bubble-actions';
+        acts.innerHTML = `
+          <button class="bubble-act-btn" data-bact="reply" type="button" title="Quote & reply to this message">↩ Reply</button>
+          <button class="bubble-act-btn" data-bact="note" type="button" title="Save to Notes (Agent memory)">📌 Note</button>
+          <button class="bubble-act-btn" data-bact="copy" type="button" title="Copy message">Copy</button>
+        `;
+        acts.querySelector('[data-bact="reply"]').addEventListener('click', () => {
+          replyToMsg = { id: msg.id, role: msg.role, text: msg.text };
+          renderReplyBar();
+          document.getElementById('chat-input').focus();
+        });
+        acts.querySelector('[data-bact="note"]').addEventListener('click', async () => {
+          const snippet = String(msg.text || '').trim().slice(0, 400);
+          if (!snippet) return;
+          const res = await sendBg({
+            type: 'M365_ADD_NOTE',
+            itemId: focusedItem ? focusedItem.id : null,
+            text: snippet,
+            source: msg.role === 'assistant' ? 'chat' : 'user',
+          });
+          if (res && res.ok) {
+            showToast(focusedItem ? 'Saved to item notes' : 'Saved to general notes');
+            await refresh();
+          } else {
+            showToast(res?.error || 'Could not save note');
+          }
+        });
+        acts.querySelector('[data-bact="copy"]').addEventListener('click', async () => {
+          await navigator.clipboard.writeText(msg.text || '').catch(() => {});
+          showToast('Copied');
+        });
+        footer.appendChild(acts);
+      }
+
+      bubble.appendChild(footer);
       box.appendChild(bubble);
     }
 
@@ -419,32 +735,42 @@
     if (!prompt || chatBusy) return;
     chatBusy = true;
 
+    const thread = getActiveThread();
+    const quotePayload = replyToMsg ? { ...replyToMsg } : null;
+    replyToMsg = null;
+
     const input = document.getElementById('chat-input');
     const sendBtn = document.getElementById('btn-chat-send');
     input.value = '';
     sendBtn.disabled = true;
 
-    // Optimistic user turn
-    chatHistory = [
-      ...chatHistory,
-      { id: 'tmp', role: 'user', text: prompt, at: Date.now() },
-    ];
+    const optimisticMsg = {
+      id: 'tmp',
+      role: 'user',
+      text: prompt,
+      quoteText: quotePayload ? quotePayload.text.slice(0, 180) : null,
+      at: Date.now(),
+    };
+    thread.messages = [...(thread.messages || []), optimisticMsg];
     renderChatPanel();
 
     const res = await sendBg({
       type: 'M365_CHAT_ASK',
+      threadId: thread.id,
       prompt,
-      pinnedItemId: pinnedChatItemId,
+      pinnedItemId: thread.itemId || null,
+      replyTo: quotePayload,
     });
 
     chatBusy = false;
     sendBtn.disabled = false;
 
-    if (res && res.ok && Array.isArray(res.messages)) {
-      chatHistory = res.messages;
+    if (res && res.ok && Array.isArray(res.threads)) {
+      chatThreads = res.threads;
+      if (res.thread?.id) activeThreadId = res.thread.id;
       renderChatPanel();
     } else {
-      chatHistory = chatHistory.filter((m) => m.id !== 'tmp');
+      thread.messages = (thread.messages || []).filter((m) => m.id !== 'tmp');
       renderChatPanel();
       showToast(res?.error || 'Agent chat failed');
     }
@@ -610,6 +936,10 @@
         item.status === 'snoozed' && item.snoozeUntil
           ? ` · wakes ${new Date(item.snoozeUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
           : '';
+      const itemNotes = Array.isArray(item.notes) ? item.notes : [];
+      const itemThread = chatThreads.find((t) => t.id === `item:${item.id}`);
+      const threadMsgCount = Array.isArray(itemThread?.messages) ? itemThread.messages.length : 0;
+      const noteFormOpen = openCardNoteIds.has(item.id);
 
       card.innerHTML = `
         <div class="card-meta">
@@ -620,6 +950,8 @@
             ${item.mentioned ? '<span class="badge p0">@mention</span>' : ''}
             ${item.followUpDue ? `<span class="badge warn">⏰ ${escapeHtml(String(item.followUpOverdueHours))}h</span>` : ''}
             ${item.missedDuringMeeting ? '<span class="badge meeting">📅 In Meeting</span>' : ''}
+            ${item.fullContext ? '<span class="badge ctx">📄 Full</span>' : ''}
+            ${threadMsgCount > 0 ? `<span class="badge src">💬 ${threadMsgCount}</span>` : ''}
           </div>
           <span class="time">${escapeHtml(formatRelativeTime(item.updatedAt))}${escapeHtml(snoozeInfo)}</span>
         </div>
@@ -627,6 +959,22 @@
         ${item.source === 'outlook' && item.sender ? `<div class="card-sender">From: ${escapeHtml(item.sender)}</div>` : ''}
         ${item.reason ? `<div class="card-reason">${escapeHtml(item.reason)}</div>` : ''}
         <div class="card-summary">${escapeHtml(item.summary || item.preview)}</div>
+        ${
+          itemNotes.length > 0 || noteFormOpen
+            ? `<div class="card-notes">
+                ${itemNotes
+                  .map(
+                    (n) =>
+                      `<div class="note-chip"><span class="note-text">📌 ${escapeHtml(n.text)}</span><button class="note-del" data-del-note="${escapeHtml(n.id)}" type="button" title="Delete note">✕</button></div>`
+                  )
+                  .join('')}
+                <form class="note-form ${noteFormOpen ? '' : 'hidden'}" data-card-note-form="1">
+                  <input type="text" placeholder="Add a note for this item (Agent remembers it)..." />
+                  <button class="btn primary small" type="submit">Save</button>
+                </form>
+              </div>`
+            : ''
+        }
         <div class="draft-box">
           <div class="draft-label">
             <span>Draft Reply (never auto-sent)</span>
@@ -648,6 +996,7 @@
         <div class="card-actions">
           <button class="btn primary small" data-act="insert" type="button">Insert Draft</button>
           <button class="btn small" data-act="ask" type="button">💬 Ask</button>
+          <button class="btn small" data-act="note" type="button">📌 Note</button>
           <button class="btn small" data-act="open" type="button">Open</button>
           ${
             item.status !== 'done'
@@ -666,11 +1015,64 @@
         if (!res.ok) showToast(res.error || 'Could not open item');
       });
 
-      card.querySelector('[data-act="ask"]').addEventListener('click', () => {
-        pinnedChatItemId = item.id;
+      card.querySelector('[data-act="ask"]').addEventListener('click', async () => {
+        const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId: item.id });
+        if (res && res.ok && res.thread) {
+          chatThreads = res.threads || chatThreads;
+          activeThreadId = res.thread.id;
+          replyToMsg = null;
+        }
         switchTab('chat');
         document.getElementById('chat-input').focus();
       });
+
+      card.querySelector('[data-act="note"]').addEventListener('click', () => {
+        if (openCardNoteIds.has(item.id)) {
+          openCardNoteIds.delete(item.id);
+        } else {
+          openCardNoteIds.add(item.id);
+        }
+        renderInbox();
+        const inp = itemListEl.querySelector(`article[data-id="${CSS.escape(item.id)}"] [data-card-note-form] input`);
+        if (inp) inp.focus();
+      });
+
+      card.querySelectorAll('[data-del-note]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const res = await sendBg({
+            type: 'M365_DELETE_NOTE',
+            itemId: item.id,
+            noteId: btn.dataset.delNote,
+          });
+          if (res && res.ok) {
+            showToast('Note removed');
+            await refresh();
+          }
+        });
+      });
+
+      const cardNoteForm = card.querySelector('[data-card-note-form]');
+      if (cardNoteForm) {
+        cardNoteForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const inp = cardNoteForm.querySelector('input');
+          const text = (inp?.value || '').trim();
+          if (!text) return;
+          const res = await sendBg({
+            type: 'M365_ADD_NOTE',
+            itemId: item.id,
+            text,
+            source: 'user',
+          });
+          if (res && res.ok) {
+            openCardNoteIds.delete(item.id);
+            showToast('Note saved');
+            await refresh();
+          } else {
+            showToast(res?.error || 'Could not save note');
+          }
+        });
+      }
 
       card.querySelector('[data-act="insert"]').addEventListener('click', async () => {
         const text = draftEl.value.trim();
@@ -884,7 +1286,7 @@
   async function refresh() {
     const [res, chatRes] = await Promise.all([
       sendBg({ type: 'M365_GET_INBOX' }),
-      sendBg({ type: 'M365_CHAT_HISTORY' }),
+      sendBg({ type: 'M365_CHAT_LIST_THREADS' }),
     ]);
     if (res && res.items) {
       state = res;
@@ -892,8 +1294,14 @@
         detectedClis = res.status.relay.installedClis;
       }
     }
-    if (chatRes && Array.isArray(chatRes.messages)) {
-      chatHistory = chatRes.messages;
+    if (chatRes && Array.isArray(chatRes.threads)) {
+      chatThreads = chatRes.threads;
+      if (!chatThreads.some((t) => t.id === activeThreadId)) {
+        activeThreadId = 'general';
+      }
+    }
+    if (chatRes && Array.isArray(chatRes.generalNotes)) {
+      generalNotes = chatRes.generalNotes;
     }
     renderInbox();
   }
@@ -932,17 +1340,136 @@
     chrome.tabs.create({ url: 'https://outlook.cloud.microsoft/mail/' });
   });
 
-  // Chat bindings
-  document.getElementById('btn-chat-unpin').addEventListener('click', () => {
-    pinnedChatItemId = null;
+  // Chat bindings (Threads, Focus Card, Read Full, Notes, Quote-Reply)
+  document.getElementById('chat-thread-select').addEventListener('change', (e) => {
+    activeThreadId = e.target.value || 'general';
+    replyToMsg = null;
     renderChatPanel();
   });
 
+  document.getElementById('btn-chat-new-thread').addEventListener('click', async () => {
+    const res = await sendBg({ type: 'M365_CHAT_CREATE_THREAD', title: 'New Thread' });
+    if (res && res.ok && res.thread) {
+      chatThreads = res.threads || chatThreads;
+      activeThreadId = res.thread.id;
+      replyToMsg = null;
+      renderChatPanel();
+      document.getElementById('chat-input').focus();
+      showToast('New chat thread created');
+    }
+  });
+
   document.getElementById('btn-chat-clear').addEventListener('click', async () => {
-    await sendBg({ type: 'M365_CHAT_CLEAR' });
-    chatHistory = [];
+    const res = await sendBg({ type: 'M365_CHAT_CLEAR_THREAD', threadId: activeThreadId });
+    if (res && res.ok && Array.isArray(res.threads)) {
+      chatThreads = res.threads;
+    }
+    replyToMsg = null;
     renderChatPanel();
-    showToast('Chat cleared');
+    showToast('Thread cleared');
+  });
+
+  document.getElementById('btn-chat-delete-thread').addEventListener('click', async () => {
+    if (activeThreadId === 'general') return;
+    const res = await sendBg({ type: 'M365_CHAT_DELETE_THREAD', threadId: activeThreadId });
+    if (res && res.ok && Array.isArray(res.threads)) {
+      chatThreads = res.threads;
+      activeThreadId = 'general';
+      replyToMsg = null;
+      renderChatPanel();
+      showToast('Thread deleted');
+    }
+  });
+
+  document.getElementById('chat-focus-select').addEventListener('change', async (e) => {
+    const nextItemId = e.target.value || null;
+    if (activeThreadId.startsWith('item:')) {
+      if (nextItemId) {
+        const res = await sendBg({ type: 'M365_CHAT_OPEN_ITEM_THREAD', itemId: nextItemId });
+        if (res && res.ok && res.thread) {
+          chatThreads = res.threads || chatThreads;
+          activeThreadId = res.thread.id;
+          replyToMsg = null;
+          renderChatPanel();
+        }
+      } else {
+        activeThreadId = 'general';
+        replyToMsg = null;
+        renderChatPanel();
+      }
+      return;
+    }
+    const res = await sendBg({
+      type: 'M365_CHAT_SET_THREAD_FOCUS',
+      threadId: activeThreadId,
+      itemId: nextItemId,
+    });
+    if (res && res.ok && Array.isArray(res.threads)) {
+      chatThreads = res.threads;
+      renderChatPanel();
+    }
+  });
+
+  document.getElementById('btn-chat-open-item').addEventListener('click', async () => {
+    const thread = getActiveThread();
+    if (!thread.itemId) return;
+    const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: thread.itemId });
+    if (!res?.ok) showToast(res?.error || 'Could not open item');
+  });
+
+  document.getElementById('btn-chat-read-full').addEventListener('click', async () => {
+    const thread = getActiveThread();
+    if (!thread.itemId || readingFullContext) return;
+    readingFullContext = true;
+    renderChatPanel();
+    const res = await sendBg({ type: 'M365_FETCH_ITEM_CONTEXT', id: thread.itemId });
+    readingFullContext = false;
+    if (res && res.ok) {
+      showToast(
+        res.messageCount > 1
+          ? `Loaded ${res.messageCount} messages (${res.charCount} chars)`
+          : `Loaded full email (${res.charCount} chars)`
+      );
+      await refresh();
+    } else {
+      renderChatPanel();
+      showToast(res?.error || 'Could not read full context from tab');
+    }
+  });
+
+  document.getElementById('btn-chat-toggle-note').addEventListener('click', () => {
+    const form = document.getElementById('chat-note-form');
+    form.classList.toggle('hidden');
+    if (!form.classList.contains('hidden')) {
+      document.getElementById('chat-note-input').focus();
+    }
+  });
+
+  document.getElementById('chat-note-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const inp = document.getElementById('chat-note-input');
+    const text = inp.value.trim();
+    if (!text) return;
+    const thread = getActiveThread();
+    const res = await sendBg({
+      type: 'M365_ADD_NOTE',
+      itemId: thread.itemId || null,
+      text,
+      source: 'user',
+    });
+    if (res && res.ok) {
+      inp.value = '';
+      document.getElementById('chat-note-form').classList.add('hidden');
+      showToast('Note saved');
+      await refresh();
+    } else {
+      showToast(res?.error || 'Could not save note');
+    }
+  });
+
+  document.getElementById('btn-chat-cancel-reply').addEventListener('click', () => {
+    replyToMsg = null;
+    renderReplyBar();
   });
 
   document.getElementById('chat-quick-chips').addEventListener('click', (e) => {
@@ -1140,6 +1667,11 @@
 
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg && msg.type === 'M365_INBOX_UPDATED') {
+      if (chatBusy) return;
+      const ae = document.activeElement;
+      if (ae && itemListEl.contains(ae) && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) {
+        return;
+      }
       refresh();
     }
   });

@@ -32,13 +32,20 @@ function buildPrompts(event, ruleResult, config) {
       ? event.recentMessages.map((m) => `- ${m.sender ? `${m.sender}: ` : ''}${m.text}`).join('\n')
       : '';
 
+  const noteLines =
+    Array.isArray(event.notes) && event.notes.length > 0
+      ? event.notes.slice(-5).map((n) => `- ${String(n.text || '').slice(0, 220)}`).join('\n')
+      : '';
+
   const userPrompt = [
     `Source: ${event.source === 'teams' ? 'Microsoft Teams Chat' : 'Outlook Mail'}`,
     `Chat/Subject: ${event.title || '(unknown)'}`,
     event.sender ? `Sender: ${event.sender}` : '',
     `Unread: ${Boolean(event.unread)}, Mentioned: ${Boolean(event.mentioned)}, RuleBasePriority: ${ruleResult.priority} (${ruleResult.reason})`,
     `Preview: ${event.preview || '(empty)'}`,
+    event.fullContext ? `Full email/thread content:\n${String(event.fullContext).slice(0, 4000)}` : '',
     contextLines ? `Recent thread context:\n${contextLines}` : '',
+    noteLines ? `User personal notes on this item:\n${noteLines}` : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -333,11 +340,17 @@ export async function refineDraft(item, instruction, config) {
     .filter(Boolean)
     .join('\n');
 
+  const noteLines = Array.isArray(item.notes) && item.notes.length > 0
+    ? item.notes.slice(-5).map((n) => `- ${String(n.text || '').slice(0, 220)}`).join('\n')
+    : '';
+
   const userPrompt = [
     `Source: ${item.source === 'teams' ? 'Microsoft Teams' : 'Outlook Mail'}`,
     `Title/Subject: ${item.title || ''}`,
     item.sender ? `Sender: ${item.sender}` : '',
     `Incoming message: ${item.summary || item.preview || ''}`,
+    item.fullContext ? `Full thread content:\n${String(item.fullContext).slice(0, 3500)}` : '',
+    noteLines ? `User personal notes:\n${noteLines}` : '',
     item.suggestedReply ? `Current draft: ${item.suggestedReply}` : 'Current draft: (none yet)',
     `Refinement instruction: ${instruction}`,
   ]
@@ -353,7 +366,17 @@ export async function refineDraft(item, instruction, config) {
   }
 }
 
-export async function askAgent({ prompt, history = [], items = [], meetings = [], pinnedItem = null, config }) {
+export async function askAgent({
+  prompt,
+  history = [],
+  items = [],
+  meetings = [],
+  pinnedItem = null,
+  fullContext = '',
+  replyTo = null,
+  generalNotes = [],
+  config,
+}) {
   if (!config?.llm || config.llm.provider === 'none') {
     throw new Error('Configure an LLM provider (or Local Relay CLI) in Settings to chat with the agent.');
   }
@@ -372,11 +395,12 @@ export async function askAgent({ prompt, history = [], items = [], meetings = []
         : 'Respond in the same language the user used (Thai or English).';
 
   const systemPrompt = [
-    'You are M365 Lite Proactive Agent inside the user\'s Chrome Side Panel.',
-    'You help triage Microsoft Teams chats, Outlook emails, follow-ups, and calendar meetings.',
+    "You are M365 Lite Proactive Agent inside the user's Chrome Side Panel.",
+    'You help triage Microsoft Teams chats, Outlook emails, follow-ups, personal notes, and calendar meetings.',
     'IMPORTANT: You NEVER auto-send messages; if the user asks to draft/reply, put the ready-to-paste reply in "suggestedDraft".',
     'Return ONLY valid JSON with exact keys: {"reply":"string","suggestedDraft":"string"}',
-    'Keep "reply" concise and actionable (use short bullet points if summarizing). Leave "suggestedDraft" as empty string "" if no message draft is needed.',
+    'Use clean Markdown in "reply" (**bold**, short bullet lists) so it is easy to scan. Leave "suggestedDraft" as empty string "" if no message draft is needed.',
+    'Always honor any user personal notes and any quoted message the user is replying to.',
     langInstruction,
     config.llm.customInstructions ? `User preferences: ${config.llm.customInstructions}` : '',
   ]
@@ -385,16 +409,24 @@ export async function askAgent({ prompt, history = [], items = [], meetings = []
 
   const itemSummary = [...p0, ...p1, ...active.filter((i) => i.priority === 'P2')]
     .slice(0, 15)
-    .map(
-      (i) =>
-        `- [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] (${i.source}) ${i.title}${i.sender && i.sender !== i.title ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 150)}`
-    )
+    .map((i) => {
+      const noteHint = Array.isArray(i.notes) && i.notes.length > 0
+        ? ` [Note: ${String(i.notes[i.notes.length - 1].text || '').slice(0, 80)}]`
+        : '';
+      return `- [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] (${i.source}) ${i.title}${i.sender && i.sender !== i.title ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 140)}${noteHint}`;
+    })
     .join('\n');
 
   const meetingSummary = (meetings || [])
     .slice(0, 10)
     .map((m) => `- ${m.timeLabel || ''} ${m.title || ''}`.trim())
     .join('\n');
+
+  const effectiveFullContext = String(fullContext || pinnedItem?.fullContext || '').trim();
+  const pinnedNotes =
+    Array.isArray(pinnedItem?.notes) && pinnedItem.notes.length > 0
+      ? pinnedItem.notes.slice(-8).map((n) => `- ${String(n.text || '').slice(0, 260)}`).join('\n')
+      : '';
 
   const pinnedBlock = pinnedItem
     ? [
@@ -405,34 +437,51 @@ export async function askAgent({ prompt, history = [], items = [], meetings = []
         `Priority: ${pinnedItem.priority} (${pinnedItem.reason || ''})`,
         `Preview/Summary: ${pinnedItem.summary || pinnedItem.preview || ''}`,
         pinnedItem.suggestedReply ? `Current Draft: ${pinnedItem.suggestedReply}` : '',
+        pinnedNotes ? `User Notes on this item:\n${pinnedNotes}` : '',
+        effectiveFullContext ? `Full Email/Chat Content (fetched from open tab):\n${effectiveFullContext.slice(0, 5000)}` : '',
       ]
         .filter(Boolean)
         .join('\n')
     : '';
 
+  const generalNotesBlock =
+    !pinnedItem && Array.isArray(generalNotes) && generalNotes.length > 0
+      ? `User General Notes:\n${generalNotes.slice(-8).map((n) => `- ${String(n.text || '').slice(0, 240)}`).join('\n')}`
+      : '';
+
   const recentTurns = (history || [])
-    .slice(-6)
-    .map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${String(m.text || '').slice(0, 300)}`)
+    .slice(-8)
+    .map((m) => {
+      const q = m.quoteText ? ` (replying to: "${String(m.quoteText).slice(0, 120)}")` : '';
+      return `${m.role === 'user' ? 'User' : 'Agent'}${q}: ${String(m.text || '').slice(0, 360)}`;
+    })
     .join('\n');
+
+  const replyToBlock =
+    replyTo && replyTo.text
+      ? `User is specifically replying to this earlier ${replyTo.role === 'user' ? 'user' : 'assistant'} message:\n> ${String(replyTo.text).slice(0, 600)}`
+      : '';
 
   const userPrompt = [
     `Inbox overview: P0 Urgent=${p0.length}, P1 Action=${p1.length}, Overdue Follow-ups=${overdue.length}, Active Total=${active.length}`,
     pinnedBlock,
-    itemSummary ? `Active Inbox Items:\n${itemSummary}` : 'Active Inbox Items: (empty)',
-    meetingSummary ? `Today\'s Meetings:\n${meetingSummary}` : '',
-    recentTurns ? `Recent conversation:\n${recentTurns}` : '',
+    generalNotesBlock,
+    !pinnedItem && itemSummary ? `Active Inbox Items:\n${itemSummary}` : (itemSummary ? `Other Active Inbox Items:\n${itemSummary.slice(0, 1200)}` : 'Active Inbox Items: (empty)'),
+    meetingSummary ? `Today's Meetings:\n${meetingSummary}` : '',
+    recentTurns ? `Recent conversation in this thread:\n${recentTurns}` : '',
+    replyToBlock,
     `User request: ${prompt}`,
   ]
     .filter(Boolean)
     .join('\n\n');
 
-  const rawText = await callProvider(config.llm, systemPrompt, userPrompt, { maxTokens: 750 });
+  const rawText = await callProvider(config.llm, systemPrompt, userPrompt, { maxTokens: 850 });
   try {
     const parsed = extractJsonObject(rawText);
     return {
       ok: true,
-      reply: String(parsed.reply || parsed.summary || rawText).trim().slice(0, 2400),
-      suggestedDraft: String(parsed.suggestedDraft || '').trim().slice(0, 1000),
+      reply: String(parsed.reply || parsed.summary || rawText).trim().slice(0, 3200),
+      suggestedDraft: String(parsed.suggestedDraft || '').trim().slice(0, 1200),
       targetItemId: pinnedItem?.id || null,
       provider: config.llm.provider,
       model: config.llm.model || LLM_PRESETS[config.llm.provider]?.defaultModel || '',
@@ -440,7 +489,7 @@ export async function askAgent({ prompt, history = [], items = [], meetings = []
   } catch {
     return {
       ok: true,
-      reply: String(rawText || '').trim().slice(0, 2400),
+      reply: String(rawText || '').trim().slice(0, 3200),
       suggestedDraft: '',
       targetItemId: pinnedItem?.id || null,
       provider: config.llm.provider,

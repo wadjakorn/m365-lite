@@ -2,13 +2,17 @@
 
 import {
   clearItemsByStatus,
+  deleteChatThread,
   deleteTriageItem,
+  getAllChatThreads,
   getAllTriageItems,
+  getChatThread,
   getMeta,
   getTriageItem,
   hasSeenEvent,
   markSeenEvent,
   pruneSeenEvents,
+  putChatThread,
   putTriageItem,
   setMeta,
 } from './db.js';
@@ -274,6 +278,9 @@ async function processObserverEvents(events, senderTab, { isBaseline = false } =
       repliedAt: null,
       followUpNotifiedAt: 0,
       missedDuringMeeting: existing?.missedDuringMeeting || null,
+      notes: Array.isArray(existing?.notes) ? existing.notes : [],
+      fullContext: existing?.fullContext || '',
+      fullContextAt: existing?.fullContextAt || null,
     };
 
     await putTriageItem(item);
@@ -854,6 +861,179 @@ async function refineDraftForItem(itemId, instruction) {
   return item;
 }
 
+
+// ---- Phase 4 (Round 1): Chat Threads, Full Context & Notes ----
+
+async function ensureGeneralThread() {
+  let general = await getChatThread('general');
+  if (!general) {
+    const legacy = await getMeta('chatHistory', []);
+    const migratedMsgs = Array.isArray(legacy) ? legacy.slice(-40) : [];
+    const now = Date.now();
+    general = {
+      id: 'general',
+      title: 'General Inbox',
+      kind: 'general',
+      itemId: null,
+      messages: migratedMsgs,
+      createdAt: now,
+      updatedAt: migratedMsgs.length > 0 ? migratedMsgs[migratedMsgs.length - 1].at || now : now,
+    };
+    await putChatThread(general);
+    if (migratedMsgs.length > 0) {
+      await setMeta('chatHistory', []);
+    }
+  }
+  return general;
+}
+
+async function listChatThreadsWithMigration() {
+  await ensureGeneralThread();
+  return getAllChatThreads();
+}
+
+async function getOrCreateItemThread(itemId) {
+  const item = await getTriageItem(itemId);
+  if (!item) throw new Error('Item not found');
+  const threadId = `item:${item.id}`;
+  let thread = await getChatThread(threadId);
+  const now = Date.now();
+  if (!thread) {
+    thread = {
+      id: threadId,
+      title: item.title || item.sender || 'Item Chat',
+      kind: 'item',
+      itemId: item.id,
+      source: item.source,
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    await putChatThread(thread);
+  } else if (thread.title !== item.title && item.title) {
+    thread.title = item.title;
+    await putChatThread(thread);
+  }
+  return thread;
+}
+
+async function createTopicThread(title = 'New Thread', itemId = null) {
+  const now = Date.now();
+  const thread = {
+    id: `topic:${now}`,
+    title: String(title || 'New Thread').trim().slice(0, 80) || 'New Thread',
+    kind: 'topic',
+    itemId: itemId || null,
+    messages: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  await putChatThread(thread);
+  return thread;
+}
+
+async function fetchFullContextForItem(itemId) {
+  const item = await getTriageItem(itemId);
+  if (!item) throw new Error('Item not found');
+
+  const { teamsTabs, outlookTabs } = await findM365Tabs();
+  let formatted = '';
+  let messageCount = 0;
+
+  if (item.source === 'teams') {
+    const tab = teamsTabs.find((t) => t.id === item.tabId) || teamsTabs.find((t) => t.active) || teamsTabs[0];
+    if (!tab) throw new Error('Open Microsoft Teams Web tab first to read full chat.');
+    const data = await sendTabRpc(tab, 'teams_read_chat', {
+      chatName: item.title || item.roomId,
+      limit: 18,
+    });
+    const msgs = Array.isArray(data?.messages) ? data.messages : [];
+    messageCount = msgs.length;
+    if (msgs.length === 0) {
+      throw new Error('No messages visible in Teams chat pane yet.');
+    }
+    formatted = msgs
+      .map((m) => `[${m.timestamp || ''}] ${m.sender || 'Unknown'}: ${m.text || ''}`.trim())
+      .join('\n')
+      .slice(0, 6000);
+  } else {
+    const tab =
+      outlookTabs.find((t) => t.id === item.tabId) ||
+      outlookTabs.find((t) => (t.url || '').includes('/mail')) ||
+      outlookTabs[0];
+    if (!tab) throw new Error('Open Outlook Mail tab first to read full email.');
+    const data = await sendTabRpc(tab, 'mail_read_email', {
+      convId: item.convId || undefined,
+      query: item.title || item.sender || undefined,
+      strict: true,
+    });
+    const body = String(data?.body || '').trim();
+    if (!body) throw new Error('Could not read email body from Outlook tab.');
+    const subj = data?.subject ? `Subject: ${data.subject}\n` : '';
+    formatted = `${subj}${body}`.slice(0, 6000);
+    messageCount = 1;
+  }
+
+  item.fullContext = formatted;
+  item.fullContextAt = Date.now();
+  await putTriageItem(item);
+  broadcastInboxUpdated();
+  return {
+    ok: true,
+    item,
+    fullContext: formatted,
+    charCount: formatted.length,
+    messageCount,
+  };
+}
+
+async function addNoteEntry(itemId, text, source = 'user') {
+  const clean = String(text || '').trim().slice(0, 1200);
+  if (!clean) throw new Error('Note text is empty');
+  const note = {
+    id: `n-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    text: clean,
+    source,
+    createdAt: Date.now(),
+  };
+
+  if (itemId) {
+    const item = await getTriageItem(itemId);
+    if (!item) throw new Error('Item not found');
+    const notes = Array.isArray(item.notes) ? item.notes.slice(-19) : [];
+    notes.push(note);
+    item.notes = notes;
+    await putTriageItem(item);
+    broadcastInboxUpdated();
+    return { ok: true, note, notes, itemId };
+  }
+
+  const prev = await getMeta('generalNotes', []);
+  const notes = Array.isArray(prev) ? prev.slice(-29) : [];
+  notes.push(note);
+  await setMeta('generalNotes', notes);
+  broadcastInboxUpdated();
+  return { ok: true, note, notes, itemId: null };
+}
+
+async function deleteNoteEntry(itemId, noteId) {
+  if (!noteId) throw new Error('noteId is required');
+  if (itemId) {
+    const item = await getTriageItem(itemId);
+    if (!item) throw new Error('Item not found');
+    item.notes = (Array.isArray(item.notes) ? item.notes : []).filter((n) => n.id !== noteId);
+    await putTriageItem(item);
+    broadcastInboxUpdated();
+    return { ok: true, notes: item.notes, itemId };
+  }
+
+  const prev = await getMeta('generalNotes', []);
+  const notes = (Array.isArray(prev) ? prev : []).filter((n) => n.id !== noteId);
+  await setMeta('generalNotes', notes);
+  broadcastInboxUpdated();
+  return { ok: true, notes, itemId: null };
+}
+
 async function getAgentStatus() {
   const [config, tabs, lastScanAt, lastLlmError, items, meetings] = await Promise.all([
     loadProactiveConfig(),
@@ -1157,42 +1337,123 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return { ok: true, item: updated };
       }
 
+      case 'M365_CHAT_LIST_THREADS':
       case 'M365_CHAT_HISTORY': {
-        const messages = await getMeta('chatHistory', []);
-        return { ok: true, messages: Array.isArray(messages) ? messages : [] };
+        const [threads, generalNotes] = await Promise.all([
+          listChatThreadsWithMigration(),
+          getMeta('generalNotes', []),
+        ]);
+        const general = threads.find((t) => t.id === 'general') || threads[0];
+        return {
+          ok: true,
+          threads,
+          generalNotes: Array.isArray(generalNotes) ? generalNotes : [],
+          messages: general?.messages || [],
+        };
       }
 
+      case 'M365_CHAT_OPEN_ITEM_THREAD': {
+        const thread = await getOrCreateItemThread(msg.itemId);
+        const threads = await listChatThreadsWithMigration();
+        return { ok: true, thread, threads };
+      }
+
+      case 'M365_CHAT_CREATE_THREAD': {
+        const thread = await createTopicThread(msg.title, msg.itemId || null);
+        const threads = await listChatThreadsWithMigration();
+        return { ok: true, thread, threads };
+      }
+
+      case 'M365_CHAT_SET_THREAD_FOCUS': {
+        const threadId = msg.threadId || 'general';
+        let thread = await getChatThread(threadId);
+        if (!thread) thread = await ensureGeneralThread();
+        thread.itemId = msg.itemId || null;
+        thread.updatedAt = Date.now();
+        await putChatThread(thread);
+        const threads = await listChatThreadsWithMigration();
+        return { ok: true, thread, threads };
+      }
+
+      case 'M365_CHAT_CLEAR_THREAD':
       case 'M365_CHAT_CLEAR': {
-        await setMeta('chatHistory', []);
-        return { ok: true, messages: [] };
+        const threadId = msg.threadId || 'general';
+        let thread = await getChatThread(threadId);
+        if (!thread) thread = await ensureGeneralThread();
+        thread.messages = [];
+        thread.updatedAt = Date.now();
+        await putChatThread(thread);
+        const threads = await listChatThreadsWithMigration();
+        return { ok: true, thread, threads, messages: [] };
+      }
+
+      case 'M365_CHAT_DELETE_THREAD': {
+        const threadId = msg.threadId;
+        if (!threadId || threadId === 'general') {
+          const general = await ensureGeneralThread();
+          general.messages = [];
+          general.updatedAt = Date.now();
+          await putChatThread(general);
+        } else {
+          await deleteChatThread(threadId);
+        }
+        const threads = await listChatThreadsWithMigration();
+        return { ok: true, threads };
       }
 
       case 'M365_CHAT_ASK': {
         const prompt = String(msg.prompt || '').trim();
         if (!prompt) return { ok: false, error: 'Prompt is empty' };
-        const [config, items, meetings, prevHistory, pinnedItem] = await Promise.all([
+
+        const threadId = msg.threadId || 'general';
+        let thread = await getChatThread(threadId);
+        if (!thread) {
+          thread = threadId.startsWith('item:') && msg.pinnedItemId
+            ? await getOrCreateItemThread(msg.pinnedItemId)
+            : await ensureGeneralThread();
+        }
+
+        const effectiveItemId = msg.pinnedItemId !== undefined ? msg.pinnedItemId : thread.itemId;
+        const [config, items, meetings, generalNotes, pinnedItem] = await Promise.all([
           loadProactiveConfig(),
           getAllTriageItems(),
           getStoredMeetings(),
-          getMeta('chatHistory', []),
-          msg.pinnedItemId ? getTriageItem(msg.pinnedItemId) : Promise.resolve(null),
+          getMeta('generalNotes', []),
+          effectiveItemId ? getTriageItem(effectiveItemId) : Promise.resolve(null),
         ]);
-        const history = Array.isArray(prevHistory) ? prevHistory.slice(-28) : [];
+
+        const history = Array.isArray(thread.messages) ? thread.messages.slice(-38) : [];
+        const replyTo =
+          msg.replyTo && msg.replyTo.text
+            ? {
+                id: msg.replyTo.id || null,
+                role: msg.replyTo.role || 'assistant',
+                text: String(msg.replyTo.text).slice(0, 600),
+              }
+            : null;
+
         const userMsg = {
           id: `u-${Date.now()}`,
           role: 'user',
           text: prompt,
           pinnedTitle: pinnedItem?.title || null,
+          quoteId: replyTo?.id || null,
+          quoteText: replyTo?.text ? replyTo.text.slice(0, 180) : null,
           at: Date.now(),
         };
+
         const res = await askAgent({
           prompt,
           history,
           items,
           meetings: getTodaysMeetings(meetings),
           pinnedItem,
+          fullContext: pinnedItem?.fullContext || '',
+          replyTo,
+          generalNotes: Array.isArray(generalNotes) ? generalNotes : [],
           config,
         });
+
         const assistantMsg = {
           id: `a-${Date.now()}`,
           role: 'assistant',
@@ -1203,11 +1464,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           model: res.model,
           at: Date.now(),
         };
-        const nextHistory = [...history, userMsg, assistantMsg].slice(-30);
-        await setMeta('chatHistory', nextHistory);
+
+        thread.messages = [...history, userMsg, assistantMsg].slice(-40);
+        thread.updatedAt = Date.now();
+        if (thread.kind === 'topic' && (!thread.title || thread.title === 'New Thread')) {
+          thread.title = prompt.slice(0, 42);
+        }
+        await putChatThread(thread);
         await setMeta('lastLlmError', null);
-        return { ok: true, message: assistantMsg, messages: nextHistory };
+        const threads = await listChatThreadsWithMigration();
+        return { ok: true, thread, threads, message: assistantMsg, messages: thread.messages };
       }
+
+      case 'M365_FETCH_ITEM_CONTEXT':
+        return fetchFullContextForItem(msg.id);
+
+      case 'M365_ADD_NOTE':
+        return addNoteEntry(msg.itemId || null, msg.text, msg.source || 'user');
+
+      case 'M365_DELETE_NOTE':
+        return deleteNoteEntry(msg.itemId || null, msg.noteId);
 
       case 'M365_RELAY_CONTROL':
         return handleRelayControl(msg.action || 'status', {

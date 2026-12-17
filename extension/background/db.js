@@ -1,5 +1,5 @@
 const DB_NAME = 'm365_lite_proactive_v1';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 let dbPromise = null;
 
@@ -20,6 +20,11 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains('meta')) {
         db.createObjectStore('meta', { keyPath: 'key' });
+      }
+      if (!db.objectStoreNames.contains('chatThreads')) {
+        const threads = db.createObjectStore('chatThreads', { keyPath: 'id' });
+        threads.createIndex('updatedAt', 'updatedAt', { unique: false });
+        threads.createIndex('itemId', 'itemId', { unique: false });
       }
     };
     req.onsuccess = () => {
@@ -147,5 +152,39 @@ export async function setMeta(key, value) {
   const db = await openDb();
   const tx = db.transaction('meta', 'readwrite');
   tx.objectStore('meta').put({ key, value, updatedAt: Date.now() });
+  await txDone(tx);
+}
+
+// ---- Chat Threads (Per-Item + General + Custom Topic Threads) ----
+
+export async function getAllChatThreads() {
+  const db = await openDb();
+  const tx = db.transaction('chatThreads', 'readonly');
+  const threads = await reqToPromise(tx.objectStore('chatThreads').getAll());
+  return threads.sort((a, b) => {
+    if (a.id === 'general') return -1;
+    if (b.id === 'general') return 1;
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+export async function getChatThread(id) {
+  const db = await openDb();
+  const tx = db.transaction('chatThreads', 'readonly');
+  return reqToPromise(tx.objectStore('chatThreads').get(id));
+}
+
+export async function putChatThread(thread) {
+  const db = await openDb();
+  const tx = db.transaction('chatThreads', 'readwrite');
+  tx.objectStore('chatThreads').put(thread);
+  await txDone(tx);
+  return thread;
+}
+
+export async function deleteChatThread(id) {
+  const db = await openDb();
+  const tx = db.transaction('chatThreads', 'readwrite');
+  tx.objectStore('chatThreads').delete(id);
   await txDone(tx);
 }

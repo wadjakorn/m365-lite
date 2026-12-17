@@ -706,6 +706,9 @@
         );
       }
       if (!match) {
+        if (params.strict) {
+          throw new Error("Matching email is not visible in the Outlook list right now — open or scroll to it in Outlook first.");
+        }
         match = rows[Math.max(0, Math.min(Number(index) || 0, rows.length - 1))];
       }
       if (!match) throw new Error('Matching email not found');
