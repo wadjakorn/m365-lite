@@ -35,6 +35,35 @@
   let replyToMsg = null;
   let readingFullContext = false;
   let openCardNoteIds = new Set();
+  let openCardDraftIds = new Set();
+  const THEME_STORAGE_KEY = 'm365_lite_theme';
+
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(THEME_STORAGE_KEY, t); } catch {}
+  }
+
+  // Apply cached theme immediately to avoid flash
+  try {
+    const cachedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    if (cachedTheme === 'light' || cachedTheme === 'dark') {
+      document.documentElement.dataset.theme = cachedTheme;
+    }
+  } catch {}
+
+  if (chrome.storage?.local) {
+    chrome.storage.local.get([THEME_STORAGE_KEY], (res) => {
+      if (res && (res[THEME_STORAGE_KEY] === 'light' || res[THEME_STORAGE_KEY] === 'dark')) {
+        applyTheme(res[THEME_STORAGE_KEY]);
+      }
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes[THEME_STORAGE_KEY]?.newValue) {
+        applyTheme(changes[THEME_STORAGE_KEY].newValue);
+      }
+    });
+  }
   let chatBusy = false;
   let digestBusy = false;
   let detectedClis = [];
@@ -468,10 +497,10 @@
     document.getElementById('cnt-done').textContent = String(
       items.filter((i) => i.status === 'done').length
     );
-    const digestNavBtn = document.querySelector('#primary-nav [data-mode="digest"]');
-    if (digestNavBtn) {
+    const digestSpinner = document.getElementById('digest-nav-spinner');
+    if (digestSpinner) {
       const isDigestGen = digestBusy || Boolean(state.digest?.generating);
-      digestNavBtn.textContent = isDigestGen ? '📊 Digest ⏳' : '📊 Digest';
+      digestSpinner.classList.toggle('hidden', !isDigestGen);
     }
   }
 
@@ -608,7 +637,7 @@
     if (focusedItem) {
       const pClass = focusedItem.priority === 'P0' ? 'p0' : focusedItem.priority === 'P1' ? 'p1' : 'p2';
       const fullBadge = focusedItem.fullContext
-        ? `<span class="badge ctx" title="Full content cached (${focusedItem.fullContext.length} chars)">📄 Full</span>`
+        ? `<span class="badge ctx" title="Full content cached (${focusedItem.fullContext.length} chars)">Full</span>`
         : '';
       document.getElementById('chat-focus-badges').innerHTML = `
         <span class="badge ${pClass}">${escapeHtml(focusedItem.priority)}</span>
@@ -625,8 +654,8 @@
       readFullBtn.textContent = readingFullContext
         ? 'Reading...'
         : focusedItem.fullContext
-        ? '↻ Full'
-        : '📄 Read Full';
+        ? 'Refresh Full'
+        : 'Read Full';
     }
 
     // 3) Notes strip
@@ -638,8 +667,8 @@
       ? generalNotes
       : [];
     document.getElementById('chat-notes-title').textContent = focusedItem
-      ? `📌 Item Notes (${activeNotes.length})`
-      : `📌 General Notes (${activeNotes.length})`;
+      ? `Item Notes (${activeNotes.length})`
+      : `General Notes (${activeNotes.length})`;
 
     const notesListEl = document.getElementById('chat-notes-list');
     notesListEl.innerHTML = '';
@@ -991,8 +1020,8 @@
         <div class="digest-ai-foot">
           <span class="hint">Generated ${escapeHtml(formatRelativeTime(d.aiSummary.generatedAt))} via ${escapeHtml(d.aiSummary.provider || 'LLM')}</span>
           <div class="digest-row-actions">
-            <button class="btn ghost small" data-digest-act="ask-summary" type="button">💬 Ask</button>
-            <button class="btn ghost small" data-digest-act="note-summary" type="button">📌 Note</button>
+            <button class="btn ghost small" data-digest-act="ask-summary" type="button">Ask</button>
+            <button class="btn ghost small" data-digest-act="note-summary" type="button">Note</button>
           </div>
         </div>
       `;
@@ -1061,7 +1090,7 @@
             <div class="digest-row-sub">${escapeHtml(m.timeLabel || m.rawDetails || '')}</div>
           </div>
           <div class="digest-row-actions">
-            <button class="btn ghost small" data-act="prep" type="button" title="Prepare for this meeting with Agent">💬 Prep</button>
+            <button class="btn ghost small" data-act="prep" type="button" title="Prepare for this meeting with Agent">Prep</button>
           </div>
         `;
         row.querySelector('[data-act="prep"]').addEventListener('click', () => {
@@ -1096,7 +1125,7 @@
             <div class="digest-row-sub">${escapeHtml(item.summary || '')}</div>
           </div>
           <div class="digest-row-actions">
-            <button class="btn ghost small" data-act="ask" type="button" title="Ask Agent about this item">💬 Ask</button>
+            <button class="btn ghost small" data-act="ask" type="button" title="Ask Agent about this item">Ask</button>
             <button class="btn small" data-act="open" type="button">Open</button>
           </div>
         `;
@@ -1203,6 +1232,8 @@
       const itemThread = chatThreads.find((t) => t.id === `item:${item.id}`);
       const threadMsgCount = Array.isArray(itemThread?.messages) ? itemThread.messages.length : 0;
       const noteFormOpen = openCardNoteIds.has(item.id);
+      const hasDraftText = Boolean((item.suggestedReply || '').trim());
+      const draftOpen = hasDraftText || openCardDraftIds.has(item.id);
 
       card.innerHTML = `
         <div class="card-meta">
@@ -1211,10 +1242,10 @@
             <span class="badge src">${item.source === 'teams' ? 'Teams' : 'Outlook'}</span>
             ${item.isVip ? '<span class="badge vip">VIP</span>' : ''}
             ${item.mentioned ? '<span class="badge p0">@mention</span>' : ''}
-            ${item.followUpDue ? `<span class="badge warn">⏰ ${escapeHtml(String(item.followUpOverdueHours))}h</span>` : ''}
-            ${item.missedDuringMeeting ? '<span class="badge meeting">📅 In Meeting</span>' : ''}
-            ${item.fullContext ? '<span class="badge ctx">📄 Full</span>' : ''}
-            ${threadMsgCount > 0 ? `<span class="badge src">💬 ${threadMsgCount}</span>` : ''}
+            ${item.followUpDue ? `<span class="badge warn">${escapeHtml(String(item.followUpOverdueHours))}h due</span>` : ''}
+            ${item.missedDuringMeeting ? '<span class="badge meeting">In Meeting</span>' : ''}
+            ${item.fullContext ? '<span class="badge ctx">Full</span>' : ''}
+            ${threadMsgCount > 0 ? `<span class="badge src">${threadMsgCount} chat</span>` : ''}
           </div>
           <span class="time">${escapeHtml(formatRelativeTime(item.updatedAt))}${escapeHtml(snoozeInfo)}</span>
         </div>
@@ -1228,7 +1259,7 @@
                 ${itemNotes
                   .map(
                     (n) =>
-                      `<div class="note-chip"><span class="note-text">📌 ${escapeHtml(n.text)}</span><button class="note-del" data-del-note="${escapeHtml(n.id)}" type="button" title="Delete note">✕</button></div>`
+                      `<div class="note-chip"><span class="note-text">${escapeHtml(n.text)}</span><button class="note-del" data-del-note="${escapeHtml(n.id)}" type="button" title="Delete note">✕</button></div>`
                   )
                   .join('')}
                 <form class="note-form ${noteFormOpen ? '' : 'hidden'}" data-card-note-form="1">
@@ -1238,40 +1269,92 @@
               </div>`
             : ''
         }
-        <div class="draft-box">
-          <div class="draft-label">
-            <span>Draft Reply (never auto-sent)</span>
-            ${hasLlm ? `<button class="link-btn" data-act="regen" type="button">✦ AI Draft</button>` : ''}
-          </div>
-          <textarea class="draft-input" rows="2" placeholder="${
-            hasLlm ? 'Click ✦ AI Draft or type a quick reply...' : 'Type a quick reply (or configure an LLM in ⚙)...'
-          }">${escapeHtml(item.suggestedReply || '')}</textarea>
+        ${
+          draftOpen
+            ? `<div class="draft-box">
+                <div class="draft-label">
+                  <span>Draft Reply · never auto-sent</span>
+                  <div class="draft-label-actions">
+                    ${hasLlm ? `<button class="link-btn" data-act="regen" type="button">✦ AI Draft</button>` : ''}
+                    ${!hasDraftText ? `<button class="link-btn" data-act="close-draft" type="button">Hide</button>` : ''}
+                  </div>
+                </div>
+                <textarea class="draft-input" rows="2" placeholder="${
+                  hasLlm ? 'Click ✦ AI Draft or type a quick reply...' : 'Type a quick reply (or configure an LLM in Settings)...'
+                }">${escapeHtml(item.suggestedReply || '')}</textarea>
+                <div class="draft-foot">
+                  ${
+                    hasLlm
+                      ? `<div class="refine-row">
+                           <button class="refine-pill" data-refine="Make the reply shorter and more concise." type="button">Shorter</button>
+                           <button class="refine-pill" data-refine="Make the reply polite and professional." type="button">Polite</button>
+                           <button class="refine-pill" data-refine="Write a brief acknowledgement that I received this and will follow up." type="button">Quick Ack</button>
+                         </div>`
+                      : '<span></span>'
+                  }
+                  <button class="btn primary small" data-act="insert" type="button">Insert Draft</button>
+                </div>
+              </div>`
+            : ''
+        }
+        <div class="card-actions">
           ${
-            hasLlm
-              ? `<div class="refine-row">
-                   <button class="refine-pill" data-refine="Make the reply shorter and more concise." type="button">Shorter</button>
-                   <button class="refine-pill" data-refine="Make the reply polite and professional." type="button">Polite</button>
-                   <button class="refine-pill" data-refine="Write a brief acknowledgement that I received this and will follow up." type="button">Quick Ack</button>
-                 </div>`
+            !draftOpen
+              ? `<button class="btn primary small" data-act="${hasLlm ? 'quick-draft' : 'toggle-draft'}" type="button">${hasLlm ? '✦ Draft' : 'Reply'}</button>
+                 ${hasLlm ? '<button class="btn ghost small" data-act="toggle-draft" type="button">Reply</button>' : ''}`
               : ''
           }
-        </div>
-        <div class="card-actions">
-          <button class="btn primary small" data-act="insert" type="button">Insert Draft</button>
-          <button class="btn small" data-act="ask" type="button">💬 Ask</button>
-          <button class="btn small" data-act="note" type="button">📌 Note</button>
-          <button class="btn small" data-act="open" type="button">Open</button>
+          <button class="btn small" data-act="ask" type="button">Ask</button>
+          <button class="btn ghost small" data-act="open" type="button">Open</button>
+          <button class="btn ghost small" data-act="note" type="button">Note</button>
           ${
             item.status !== 'done'
-              ? `<button class="btn small" data-act="snooze" type="button">Snooze 1h</button>
-                 <button class="btn small" data-act="done" type="button">Done</button>`
-              : `<button class="btn small" data-act="reopen" type="button">Reopen</button>`
+              ? `<button class="btn ghost small" data-act="snooze" type="button">1h</button>
+                 <button class="btn ghost small" data-act="done" type="button">Done</button>`
+              : `<button class="btn ghost small" data-act="reopen" type="button">Reopen</button>`
           }
-          <button class="btn small danger" data-act="mute" type="button">Mute</button>
+          <button class="btn ghost small danger" data-act="mute" type="button">Mute</button>
         </div>
       `;
 
       const draftEl = card.querySelector('.draft-input');
+
+      const toggleDraftBtn = card.querySelector('[data-act="toggle-draft"]');
+      if (toggleDraftBtn) {
+        toggleDraftBtn.addEventListener('click', () => {
+          openCardDraftIds.add(item.id);
+          renderInbox();
+          const ta = itemListEl.querySelector(`article[data-id="${CSS.escape(item.id)}"] .draft-input`);
+          if (ta) ta.focus();
+        });
+      }
+
+      const closeDraftBtn = card.querySelector('[data-act="close-draft"]');
+      if (closeDraftBtn) {
+        closeDraftBtn.addEventListener('click', () => {
+          openCardDraftIds.delete(item.id);
+          renderInbox();
+        });
+      }
+
+      const quickDraftBtn = card.querySelector('[data-act="quick-draft"]');
+      if (quickDraftBtn) {
+        quickDraftBtn.addEventListener('click', async () => {
+          openCardDraftIds.add(item.id);
+          quickDraftBtn.textContent = 'Drafting...';
+          quickDraftBtn.disabled = true;
+          const res = await sendBg({ type: 'M365_REGENERATE_DRAFT', id: item.id });
+          if (res.ok && res.item) {
+            showToast('Draft ready');
+            await refresh();
+          } else {
+            quickDraftBtn.disabled = false;
+            quickDraftBtn.textContent = '✦ Draft';
+            renderInbox();
+            showToast(res.error || 'Draft generation failed');
+          }
+        });
+      }
 
       card.querySelector('[data-act="open"]').addEventListener('click', async () => {
         const res = await sendBg({ type: 'M365_OPEN_TRIAGE_ITEM', id: item.id });
@@ -1337,15 +1420,18 @@
         });
       }
 
-      card.querySelector('[data-act="insert"]').addEventListener('click', async () => {
-        const text = draftEl.value.trim();
-        if (!text) {
-          showToast('Write or generate a draft first');
-          return;
-        }
-        const res = await sendBg({ type: 'M365_INSERT_DRAFT', id: item.id, text });
-        showToast(res.ok ? res.note || 'Draft inserted' : res.error || 'Insert failed');
-      });
+      const insertBtn = card.querySelector('[data-act="insert"]');
+      if (insertBtn && draftEl) {
+        insertBtn.addEventListener('click', async () => {
+          const text = draftEl.value.trim();
+          if (!text) {
+            showToast('Write or generate a draft first');
+            return;
+          }
+          const res = await sendBg({ type: 'M365_INSERT_DRAFT', id: item.id, text });
+          showToast(res.ok ? res.note || 'Draft inserted' : res.error || 'Insert failed');
+        });
+      }
 
       const regenBtn = card.querySelector('[data-act="regen"]');
       if (regenBtn) {
@@ -1583,7 +1669,16 @@
     switchTab(btn.dataset.filter);
   });
 
+  document.getElementById('btn-theme')?.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    chrome.storage?.local?.set({ [THEME_STORAGE_KEY]: next });
+  });
+
   document.getElementById('btn-scan').addEventListener('click', async () => {
+    const scanBtn = document.getElementById('btn-scan');
+    scanBtn.classList.add('is-spinning');
+    setTimeout(() => scanBtn.classList.remove('is-spinning'), 900);
     const res = await sendBg({ type: 'M365_TRIGGER_SCAN', autoOpen: true });
     if (!res) {
       showToast('Scan failed');

@@ -15,24 +15,60 @@
           <p class="subtitle">Minimal Teams &amp; Outlook UI</p>
         </div>
       </div>
-      <label class="switch master" title="Enable or disable M365 Lite">
-        <input id="opt-enabled" type="checkbox" />
-        <span class="slider"></span>
-      </label>
+      <div class="header-controls">
+        <button id="btn-theme" class="icon-btn" type="button" title="Switch Dark / Light theme" aria-label="Toggle theme">
+          <svg class="icon-sun" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+          <svg class="icon-moon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+        </button>
+        <label class="switch master" title="Enable or disable M365 Lite">
+          <input id="opt-enabled" type="checkbox" />
+          <span class="slider"></span>
+        </label>
+      </div>
     </header>
 
     <main class="content" id="controls">
       <section class="proactive-cta">
         <button id="btn-open-inbox" class="inbox-btn" type="button">
-          <span>✦ Proactive Triage Inbox</span>
+          <span class="inbox-btn-label">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="22 12 16 12 14 15 10 15 8 12 2 12" />
+              <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+            </svg>
+            <span>Proactive Triage Inbox</span>
+          </span>
           <span id="inbox-badge" class="inbox-badge hidden">0</span>
         </button>
       </section>
 
       <section class="launchers">
-        <button id="btn-open-teams" class="launch-btn" type="button">Teams</button>
-        <button id="btn-open-mail" class="launch-btn" type="button">Mail</button>
-        <button id="btn-open-calendar" class="launch-btn" type="button">Calendar</button>
+        <button id="btn-open-teams" class="launch-btn" type="button">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Teams</span>
+        </button>
+        <button id="btn-open-mail" class="launch-btn" type="button">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="2" />
+            <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+          </svg>
+          <span>Mail</span>
+        </button>
+        <button id="btn-open-calendar" class="launch-btn" type="button">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <span>Calendar</span>
+        </button>
       </section>
 
       <section class="card">
@@ -50,7 +86,7 @@
         <div class="row">
           <div>
             <div class="label">Hide Top Bar</div>
-            <div class="desc">Ultra-clean mode without search header (⌥⇧T)</div>
+            <div class="desc">Clean mode without search header (⌥⇧T)</div>
           </div>
           <label class="switch">
             <input id="opt-hideTopBar" type="checkbox" />
@@ -135,7 +171,7 @@
 
       <section class="actions">
         <div class="btn-group">
-          <button id="btn-reset" class="btn ghost" type="button">Reset</button>
+          <button id="btn-reset" class="btn ghost" type="button">Reset Defaults</button>
           <button id="btn-debug" class="btn ghost" type="button">Copy DOM Debug</button>
         </div>
       </section>

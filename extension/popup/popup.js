@@ -13,6 +13,40 @@
     'showFloatingPill',
   ];
 
+  const THEME_STORAGE_KEY = 'm365_lite_theme';
+
+  function applyTheme(theme) {
+    const t = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem(THEME_STORAGE_KEY, t); } catch {}
+  }
+
+  try {
+    const cachedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    if (cachedTheme === 'light' || cachedTheme === 'dark') {
+      document.documentElement.dataset.theme = cachedTheme;
+    }
+  } catch {}
+
+  if (chrome.storage?.local) {
+    chrome.storage.local.get([THEME_STORAGE_KEY], (res) => {
+      if (res && (res[THEME_STORAGE_KEY] === 'light' || res[THEME_STORAGE_KEY] === 'dark')) {
+        applyTheme(res[THEME_STORAGE_KEY]);
+      }
+    });
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && changes[THEME_STORAGE_KEY]?.newValue) {
+        applyTheme(changes[THEME_STORAGE_KEY].newValue);
+      }
+    });
+  }
+
+  document.getElementById('btn-theme')?.addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    applyTheme(next);
+    chrome.storage?.local?.set({ [THEME_STORAGE_KEY]: next });
+  });
+
   let current = normalizeSettings(DEFAULTS);
   let statusTimer = null;
 
@@ -24,7 +58,7 @@
 
   function setStatus(text, isError = false) {
     statusEl.textContent = text;
-    statusEl.style.color = isError ? '#f87171' : '#34d399';
+    statusEl.classList.toggle('is-error', Boolean(isError));
     clearTimeout(statusTimer);
     statusTimer = setTimeout(() => {
       statusEl.textContent = '';

@@ -374,70 +374,76 @@
           height: 30px;
           padding: 0 11px;
           border-radius: 999px;
-          border: 1px solid rgba(255,255,255,0.14);
-          background: rgba(24, 24, 27, 0.86);
-          color: #f4f4f5;
+          border: 1px solid rgba(244, 240, 232, 0.14);
+          background: rgba(27, 27, 25, 0.92);
+          color: #f2efe9;
           font-size: 12px;
           font-weight: 600;
-          letter-spacing: 0.01em;
+          letter-spacing: -0.01em;
           cursor: pointer;
-          backdrop-filter: blur(10px);
-          -webkit-backdrop-filter: blur(10px);
-          box-shadow: 0 4px 14px rgba(0,0,0,0.28);
-          opacity: 0.52;
-          transition: opacity 150ms ease, transform 120ms ease, border-color 150ms ease;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+          opacity: 0.58;
+          transition: opacity 140ms ease, transform 120ms ease, border-color 140ms ease;
           user-select: none;
         }
-        .pill:hover, .pill.menu-open { opacity: 1; border-color: rgba(56, 189, 248, 0.65); }
+        .pill:hover, .pill.menu-open { opacity: 1; border-color: rgba(226, 131, 98, 0.55); }
         .pill:active { transform: scale(0.97); }
         .dot {
-          width: 7px;
-          height: 7px;
+          width: 6px;
+          height: 6px;
           border-radius: 50%;
-          background: #71717a;
-          transition: background 150ms ease, box-shadow 150ms ease;
+          background: #858077;
+          transition: background 140ms ease;
         }
-        .dot.on { background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, 0.7); }
+        .dot.on { background: #4ba87a; }
         .menu {
           display: none;
-          width: 232px;
+          width: 236px;
           padding: 10px;
-          border-radius: 12px;
-          border: 1px solid rgba(255,255,255,0.12);
-          background: rgba(24, 24, 27, 0.95);
-          color: #f4f4f5;
-          backdrop-filter: blur(14px);
-          -webkit-backdrop-filter: blur(14px);
-          box-shadow: 0 12px 30px rgba(0,0,0,0.42);
+          border-radius: 10px;
+          border: 1px solid rgba(244, 240, 232, 0.12);
+          background: #1b1b19;
+          color: #f2efe9;
+          box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
         }
         .menu.open { display: block; }
         .sec-title {
           font-size: 10px;
-          font-weight: 700;
+          font-weight: 600;
           text-transform: uppercase;
-          letter-spacing: 0.06em;
-          color: #a1a1aa;
+          letter-spacing: 0.05em;
+          color: #969187;
           margin: 2px 4px 6px;
         }
         .nav-row {
           display: grid;
-          grid-template-columns: repeat(3, 1fr);
+          grid-template-columns: repeat(3, minmax(0, 1fr));
           gap: 5px;
-          margin-bottom: 10px;
+          margin-bottom: 8px;
         }
         .nav-btn {
-          border: 1px solid rgba(255,255,255,0.1);
-          background: rgba(255,255,255,0.06);
-          color: #e4e4e7;
-          border-radius: 8px;
+          border: 1px solid rgba(244, 240, 232, 0.1);
+          background: #232220;
+          color: #f2efe9;
+          border-radius: 7px;
           padding: 6px 4px;
           font-size: 11px;
           font-weight: 500;
           cursor: pointer;
-          transition: background 120ms ease;
+          transition: background 120ms ease, border-color 120ms ease;
         }
-        .nav-btn:hover { background: rgba(99, 102, 241, 0.3); }
-        .divider { height: 1px; background: rgba(255,255,255,0.08); margin: 8px 0; }
+        .nav-btn:hover { background: #2a2926; border-color: rgba(244, 240, 232, 0.18); }
+        .nav-btn.primary {
+          width: 100%;
+          margin-bottom: 8px;
+          background: #b84b29;
+          border-color: transparent;
+          color: #ffffff;
+          font-weight: 600;
+          padding: 7px 8px;
+        }
+        .nav-btn.primary:hover { background: #a34021; }
+        .divider { height: 1px; background: rgba(244, 240, 232, 0.09); margin: 8px 0; }
         .opt {
           width: 100%;
           display: flex;
@@ -445,20 +451,20 @@
           justify-content: space-between;
           border: none;
           background: transparent;
-          color: #e4e4e7;
+          color: #f2efe9;
           padding: 6px 6px;
           border-radius: 7px;
           font-size: 12px;
           cursor: pointer;
           text-align: left;
         }
-        .opt:hover { background: rgba(255,255,255,0.08); }
-        .opt .hint { font-size: 10px; color: #71717a; margin-left: 6px; }
+        .opt:hover { background: rgba(244, 240, 232, 0.06); }
+        .opt .hint { font-size: 10px; color: #969187; margin-left: 6px; }
         .switch {
           width: 28px;
           height: 16px;
           border-radius: 999px;
-          background: #3f3f46;
+          background: #343330;
           position: relative;
           flex-shrink: 0;
           transition: background 140ms ease;
@@ -471,26 +477,27 @@
           width: 12px;
           height: 12px;
           border-radius: 50%;
-          background: #fff;
+          background: #f2efe9;
           transition: transform 140ms ease;
         }
-        .opt.on .switch { background: #6366f1; }
+        .opt.on .switch { background: #b84b29; }
         .opt.on .switch::after { transform: translateX(12px); }
         .toast {
           position: fixed;
           left: 12px;
           bottom: 50px;
           padding: 6px 11px;
-          border-radius: 8px;
-          background: rgba(24, 24, 27, 0.92);
-          border: 1px solid rgba(255,255,255,0.12);
-          color: #f4f4f5;
+          border-radius: 7px;
+          background: #262523;
+          border: 1px solid rgba(244, 240, 232, 0.14);
+          color: #f2efe9;
           font-size: 11px;
           font-weight: 500;
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4);
           opacity: 0;
           pointer-events: none;
           transform: translateY(4px);
-          transition: opacity 150ms ease, transform 150ms ease;
+          transition: opacity 140ms ease, transform 140ms ease;
         }
         .toast.visible { opacity: 1; transform: translateY(0); }
       </style>
@@ -498,7 +505,7 @@
         <div id="m365-menu" class="menu" role="dialog" aria-label="M365 Lite Quick Controls">
           <div class="sec-title">${APP_TYPE === 'outlook' ? 'Outlook' : 'Teams'} · Jump to</div>
           <div class="nav-row">${navButtons}</div>
-          <button class="nav-btn" data-nav="inbox" type="button" style="width:100%;margin-bottom:8px;background:rgba(99,102,241,0.28);border-color:rgba(99,102,241,0.5);">✦ Proactive Inbox (⌥⇧I)</button>
+          <button class="nav-btn primary" data-nav="inbox" type="button">Proactive Inbox (⌥⇧I)</button>
           <div class="divider"></div>
           <div class="sec-title">View</div>
           <button id="m365-opt-enabled" class="opt" data-toggle="enabled" type="button">
