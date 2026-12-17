@@ -6,8 +6,52 @@
 m365-lite/
 ├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage + Side Panel Chat + Relay Control)
 ├── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge + OS Service / Native Host) + CLI + MCP
-└── installers/  # 1-Click Installers สำหรับ Non-Tech User (macOS .command / Windows .bat)
+├── installers/  # 1-Click Installers สำหรับ Non-Tech User (macOS .command / Windows .bat)
+└── docs/        # ตัวอย่างภาพหน้าจอ UI (Mock Data)
 ```
+
+---
+
+## UI Preview (v2.5)
+
+> ตัวอย่างหน้าจอจริงของ Chrome Extension (ใช้ข้อมูลจำลอง / Mock Data) รองรับทั้ง **Dark Mode** และ **Light Mode**
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/inbox-dark.png" alt="Proactive Inbox (Dark Mode)" width="250" /><br />
+      <strong>Proactive Inbox (Dark)</strong><br />
+      <sub>P0/P1 Triage, 1-line Draft Preview &amp; Search</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/inbox-light.png" alt="Proactive Inbox (Light Mode)" width="250" /><br />
+      <strong>Proactive Inbox (Light)</strong><br />
+      <sub>Warm Editorial Paper Theme</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/chat-dark.png" alt="Side Panel AI Chat" width="250" /><br />
+      <strong>AI Chat &amp; Draft-First</strong><br />
+      <sub>Markdown, Context Pill &amp; Insert Draft</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/digest-dark.png" alt="Daily Digest & Calendar" width="250" /><br />
+      <strong>Daily Digest &amp; Briefing</strong><br />
+      <sub>Clickable KPIs, AI Summary &amp; Calendar</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/settings-dark.png" alt="Relay & LLM Settings" width="250" /><br />
+      <strong>Relay &amp; LLM Settings</strong><br />
+      <sub>1-Click Relay Control &amp; Brand Picker</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/popup-dark.png" alt="Extension Popup" width="250" /><br />
+      <strong>Quick Popup Controls</strong><br />
+      <sub>Workspace Layout, Privacy Blur &amp; Shortcuts</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
@@ -25,7 +69,7 @@ m365-lite/
    - Outlook Calendar: https://outlook.cloud.microsoft/calendar/view/week
 4. **แนะนำ (ทำเป็นแอปแยกบน Dock / Taskbar):** เปิดแต่ละหน้าใน Chrome → เมนู **Cast, save, and share** → **Install page as app...** ตัว Extension จะทำงานในหน้าต่าง PWA ด้วยทันที
 
-### ฟีเจอร์ Proactive Chat & Notification Agent (v2.3)
+### ฟีเจอร์ Proactive Chat & Notification Agent (v2.5)
 
 - **Passive Real-Time Observer:** คอยดักข้อความ/เมลใหม่จาก Teams Chat Rail และ Outlook Mail List โดย **ไม่แย่งคลิกหน้าจอ** พร้อมตั้ง `autoDiscardable: false` ป้องกัน Chrome Memory Saver ปิดแท็บพื้นหลัง
 - **4-Tier Priority Triage (`P0 Urgent` / `P1 Actionable` / `P2 FYI` / `Noise`):**
