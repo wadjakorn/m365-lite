@@ -511,6 +511,28 @@ async function checkScheduledDigest(config) {
   }
 }
 
+function computeDigestFingerprint(items, todaysMeetings, config, now = Date.now()) {
+  const dateKey = getLocalDateKey(new Date(now));
+  const active = (items || [])
+    .filter((i) => i.status === 'active' && i.priority !== 'noise')
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)))
+    .map(
+      (i) =>
+        `${i.id}|${i.priority}|${i.updatedAt || 0}|${isFollowUpDue(i, config, now) ? 1 : 0}|${Array.isArray(i.notes) ? i.notes.length : 0}`
+    );
+  const mtgs = (todaysMeetings || [])
+    .map((m) => `${m.id || ''}|${m.timeLabel || ''}|${m.title || ''}`)
+    .sort();
+  return JSON.stringify({
+    v: 2,
+    dateKey,
+    lang: config?.replyLanguage || 'auto',
+    instr: config?.llm?.customInstructions || '',
+    active,
+    mtgs,
+  });
+}
+
 async function buildDigestPayload(configOverride) {
   const [config, items, meetings, cachedAiDigest] = await Promise.all([
     configOverride ? Promise.resolve(configOverride) : loadProactiveConfig(),
@@ -545,6 +567,11 @@ async function buildDigestPayload(configOverride) {
       followUpOverdueHours: getFollowUpOverdueHours(i, config, now),
     }));
 
+  const digestFingerprint = computeDigestFingerprint(items, todaysMeetings, config, now);
+  const aiSummaryUpToDate = Boolean(
+    cachedAiDigest && cachedAiDigest.summary && cachedAiDigest.fingerprint === digestFingerprint
+  );
+
   return {
     generatedAt: now,
     dateKey: getLocalDateKey(new Date(now)),
@@ -558,6 +585,7 @@ async function buildDigestPayload(configOverride) {
     topItems,
     meetings: todaysMeetings,
     aiSummary: cachedAiDigest,
+    aiSummaryUpToDate,
   };
 }
 
@@ -1304,17 +1332,26 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         return buildDigestPayload();
 
       case 'M365_GENERATE_DIGEST_AI': {
-        const [config, items, meetings] = await Promise.all([
+        const [config, items, meetings, cachedAiDigest] = await Promise.all([
           loadProactiveConfig(),
           getAllTriageItems(),
           getStoredMeetings(),
+          getMeta('lastAiDigest', null),
         ]);
-        const todaysMeetings = getTodaysMeetings(meetings);
+        const now = Date.now();
+        const todaysMeetings = getTodaysMeetings(meetings, new Date(now));
+        const fingerprint = computeDigestFingerprint(items, todaysMeetings, config, now);
+
+        if (!msg.force && cachedAiDigest && cachedAiDigest.summary && cachedAiDigest.fingerprint === fingerprint) {
+          return { ...cachedAiDigest, ok: true, cached: true };
+        }
+
         const aiSummary = await generateDigestSummary(items, todaysMeetings, config);
+        aiSummary.fingerprint = fingerprint;
         await setMeta('lastAiDigest', aiSummary);
         await setMeta('lastLlmError', null);
         broadcastInboxUpdated();
-        return aiSummary;
+        return { ...aiSummary, cached: false };
       }
 
       case 'M365_PROBE_RELAY':

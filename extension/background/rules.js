@@ -283,7 +283,7 @@ export function findActiveMeeting(meetings, now = new Date()) {
   if (!Array.isArray(meetings) || meetings.length === 0) return null;
   const nowMs = now instanceof Date ? now.getTime() : Number(now);
   for (const m of meetings) {
-    if (!m || m.allDay || m.cancelled) continue;
+    if (!m || m.allDay || m.cancelled || m.declined || m.isFree) continue;
     const start = Number(m.startMs);
     const end = Number(m.endMs);
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) continue;
@@ -299,7 +299,7 @@ export function getTodaysMeetings(meetings, now = new Date()) {
   const todayKey = getLocalDateKey(now);
   return meetings
     .filter((m) => {
-      if (!m || m.cancelled) return false;
+      if (!m || m.cancelled || m.declined || m.isFree) return false;
       if (m.dateKey) return m.dateKey === todayKey;
       if (Number.isFinite(Number(m.startMs))) {
         return getLocalDateKey(new Date(Number(m.startMs))) === todayKey;

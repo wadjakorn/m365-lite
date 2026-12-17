@@ -265,13 +265,40 @@
       }
     }
 
-    // Match ISO-like or slash date YYYY-MM-DD
+    // Match Thai months (e.g. "17 ธันวาคม 2569" or "17 ธ.ค. 2569")
+    const thaiMonths = {
+      'มกราคม': 0, 'ม.ค.': 0,
+      'กุมภาพันธ์': 1, 'ก.พ.': 1,
+      'มีนาคม': 2, 'มี.ค.': 2,
+      'เมษายน': 3, 'เม.ย.': 3,
+      'พฤษภาคม': 4, 'พ.ค.': 4,
+      'มิถุนายน': 5, 'มิ.ย.': 5,
+      'กรกฎาคม': 6, 'ก.ค.': 6,
+      'สิงหาคม': 7, 'ส.ค.': 7,
+      'กันยายน': 8, 'ก.ย.': 8,
+      'ตุลาคม': 9, 'ต.ค.': 9,
+      'พฤศจิกายน': 10, 'พ.ย.': 10,
+      'ธันวาคม': 11, 'ธ.ค.': 11,
+    };
+    const mTh = /(\d{1,2})\s*(มกราคม|กุมภาพันธ์|มีนาคม|เมษายน|พฤษภาคม|มิถุนายน|กรกฎาคม|สิงหาคม|กันยายน|ตุลาคม|พฤศจิกายน|ธันวาคม|ม\.ค\.|ก\.พ\.|มี\.ค\.|เม\.ย\.|พ\.ค\.|มิ\.ย\.|ก\.ค\.|ส\.ค\.|ก\.ย\.|ต\.ค\.|พ\.ย\.|ธ\.ค\.)(?:\s*(\d{4}))?/.exec(aria);
+    if (mTh) {
+      const day = Number(mTh[1]);
+      const month = thaiMonths[mTh[2]];
+      let year = mTh[3] ? Number(mTh[3]) : now.getFullYear();
+      if (year > 2400) year -= 543; // Buddhist Era -> CE
+      if (month !== undefined && day >= 1 && day <= 31) {
+        return new Date(year, month, day);
+      }
+    }
+
+    // Match ISO date YYYY-MM-DD
     const m3 = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/.exec(aria);
     if (m3) {
       return new Date(Number(m3[1]), Number(m3[2]) - 1, Number(m3[3]));
     }
 
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // Do not blindly assume unknown dates are today
+    return null;
   }
 
   function parseCalendarEvent(el, now = new Date()) {
@@ -281,8 +308,7 @@
 
     const looksLikeEvent =
       Boolean(calId) ||
-      (/\d{1,2}:\d{2}/.test(aria) && aria.length > 15) ||
-      (aria.includes(',') && (aria.includes('AM') || aria.includes('PM') || aria.includes('น.')));
+      (/\d{1,2}:\d{2}/.test(aria) && aria.length > 15 && aria.includes(','));
 
     if (!looksLikeEvent) return null;
 
@@ -290,7 +316,18 @@
     if (!title) return null;
 
     const lowerAria = aria.toLowerCase();
-    const cancelled = lowerAria.includes('canceled:') || lowerAria.includes('cancelled:') || lowerAria.includes('ยกเลิก');
+    const cancelled =
+      lowerAria.includes('canceled:') ||
+      lowerAria.includes('cancelled:') ||
+      lowerAria.includes('ยกเลิก');
+    const declined =
+      /\bdeclined\b/.test(lowerAria) ||
+      lowerAria.includes('response: declined') ||
+      lowerAria.includes('ปฏิเสธ');
+    const isFree =
+      lowerAria.includes('show as free') ||
+      /\bstatus:\s*free\b/.test(lowerAria) ||
+      lowerAria.includes('แสดงเป็นว่าง');
     const allDay = lowerAria.includes('all day') || lowerAria.includes('ตลอดวัน');
 
     // Find start and end times (e.g. "10:00 AM to 11:00 AM", "14:00 - 15:00", "10:00 ถึง 11:00")
@@ -302,7 +339,9 @@
       if (t) matches.push(t);
     }
 
-    const baseDate = parseDateFromAria(aria, now);
+    const parsedDate = parseDateFromAria(aria, now);
+    if (!parsedDate && !calId) return null;
+    const baseDate = parsedDate || new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const dateKey = localDateKey(baseDate);
     let startMs = null;
     let endMs = null;
@@ -346,6 +385,8 @@
       timeLabel,
       allDay,
       cancelled,
+      declined,
+      isFree,
       rawDetails: aria.slice(0, 320),
     };
   }

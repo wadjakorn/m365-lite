@@ -923,6 +923,34 @@
     document.getElementById('kpi-overdue').textContent = String(d.counts?.overdue || 0);
     document.getElementById('kpi-meetings').textContent = String(d.counts?.meetings || 0);
 
+    const genBtn = document.getElementById('btn-gen-digest');
+    const statusBadge = document.getElementById('digest-ai-status');
+    if (d.aiSummary && d.aiSummary.summary) {
+      if (d.aiSummaryUpToDate) {
+        statusBadge.classList.remove('hidden');
+        statusBadge.textContent = '✓ Up to date';
+        statusBadge.className = 'badge ctx';
+        genBtn.className = 'btn ghost small';
+        genBtn.textContent = '↻ Regenerate';
+        genBtn.dataset.force = '1';
+        genBtn.title = 'No new changes — click to force regenerate anyway';
+      } else {
+        statusBadge.classList.remove('hidden');
+        statusBadge.textContent = '● New updates';
+        statusBadge.className = 'badge warn';
+        genBtn.className = 'btn primary small';
+        genBtn.textContent = '✦ Update Summary';
+        genBtn.dataset.force = '0';
+        genBtn.title = 'New messages/meetings detected — click to refresh summary';
+      }
+    } else {
+      statusBadge.classList.add('hidden');
+      genBtn.className = 'btn primary small';
+      genBtn.textContent = '✦ AI Summary';
+      genBtn.dataset.force = '0';
+      genBtn.title = 'Generate AI Executive Summary';
+    }
+
     const aiBody = document.getElementById('digest-ai-body');
     if (d.aiSummary && d.aiSummary.summary) {
       const hl = (d.aiSummary.highlights || [])
@@ -1725,16 +1753,18 @@
     }
   });
 
-  // Digest binding
+  // Digest binding (uses smart fingerprint cache; forces only when user explicitly clicks Regenerate)
   document.getElementById('btn-gen-digest').addEventListener('click', async (e) => {
     const btn = e.currentTarget;
+    const force = btn.dataset.force === '1';
+    const origText = btn.textContent;
     btn.disabled = true;
     btn.textContent = 'Generating...';
-    const res = await sendBg({ type: 'M365_GENERATE_DIGEST_AI' });
+    const res = await sendBg({ type: 'M365_GENERATE_DIGEST_AI', force });
     btn.disabled = false;
-    btn.textContent = '✦ AI Summary';
+    btn.textContent = origText;
     if (res && res.ok) {
-      showToast('Executive summary updated');
+      showToast(res.cached ? 'Already up to date (no new changes)' : 'Executive summary updated');
       await refresh();
     } else {
       showToast(res?.error || 'Could not generate AI summary');

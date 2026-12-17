@@ -257,6 +257,9 @@ export async function generateDigestSummary(items, meetings, config) {
     'Return ONLY valid JSON with these exact keys:',
     '{"headline":"string","summary":"string","highlights":["string"],"nextActions":["string"]}',
     'Keep headline <= 12 words. Keep summary to 2-3 sentences. Return up to 4 highlights and up to 4 prioritized nextActions.',
+    'CRITICAL RULE ON MEETINGS: ONLY events explicitly listed under "Today\'s Calendar (Attending)" are confirmed meetings on the user\'s schedule today.',
+    'NEVER count Outlook invite/notification/recap emails or Teams meeting chat threads inside "Inbox Messages & Emails" as scheduled meetings the user is attending (the user may have declined or not joined them). Refer to those strictly as emails or chat threads.',
+    'If Today\'s Calendar has 0 events, do NOT say the user has meetings today.',
     langInstruction,
     config.llm.customInstructions ? `User instructions: ${config.llm.customInstructions}` : '',
   ]
@@ -264,19 +267,21 @@ export async function generateDigestSummary(items, meetings, config) {
     .join('\n');
 
   const formatItem = (i) =>
-    `- [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] (${i.source}) ${i.title}${i.sender ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 140)}`;
+    `- [${i.priority}${isFollowUpDue(i, config, now) ? '/OVERDUE' : ''}] [${i.source === 'teams' ? 'Teams Chat' : 'Outlook Email'}] ${i.title}${i.sender ? ` from ${i.sender}` : ''}: ${(i.summary || i.preview || '').slice(0, 140)}`;
 
   const meetingLines = (meetings || [])
     .slice(0, 10)
     .map((m) => `- ${m.timeLabel || ''} ${m.title || m.rawDetails || ''}`.trim());
 
   const userPrompt = [
-    `Stats: Urgent(P0)=${p0.length}, Action(P1)=${p1.length}, Overdue Follow-ups=${overdue.length}, Total Active=${active.length}, Today Meetings=${meetingLines.length}`,
+    `Stats: Urgent(P0)=${p0.length}, Action(P1)=${p1.length}, Overdue Follow-ups=${overdue.length}, Total Active Inbox=${active.length}, Confirmed Calendar Meetings Today=${meetingLines.length}`,
     '',
-    'Top Active Items:',
+    'Inbox Messages & Emails (NOT calendar events):',
     ...[...p0, ...p1].slice(0, 12).map(formatItem),
     '',
-    meetingLines.length > 0 ? `Today's Calendar:\n${meetingLines.join('\n')}` : 'Today\'s Calendar: (not captured yet)',
+    meetingLines.length > 0
+      ? `Today's Calendar (Attending):\n${meetingLines.join('\n')}`
+      : 'Today\'s Calendar (Attending): (0 meetings captured)',
   ].join('\n');
 
   const rawText = await callProvider(config.llm, systemPrompt, userPrompt, { maxTokens: 700 });
