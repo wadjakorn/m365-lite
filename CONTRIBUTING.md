@@ -18,14 +18,14 @@ bridge/
 └── src/                     # Relay server, MCP server, CLI, Playwright fallbacks, OS service manager
 
 scripts/
-└── check.mjs                # Automated syntax, unit, DOM ID parity, CSS & MCP verification
+└── check.mjs                # Automated syntax, undefined-identifier (ESLint), unit, DOM ID parity, CSS & MCP verification
 ```
 
 ## Local Development
 
 1. Fork and clone the repository.
 2. Load `extension/` in `chrome://extensions` (**Developer mode → Load unpacked**).
-3. For bridge / MCP development (Node.js 20+):
+3. Install the bridge dependencies (Node.js 20.19+; the verification suite uses them too, including ESLint):
    ```bash
    cd bridge
    pnpm install

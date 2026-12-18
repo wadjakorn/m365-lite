@@ -26,6 +26,44 @@ for (const file of jsFiles) {
 }
 console.log(`[PASS] Syntax check (${jsFiles.length} JS/MJS files)`);
 
+// 1b. Undefined identifiers (ESLint no-undef). `node --check` only parses, so a call to a
+// missing function or an undeclared variable passes it and fails at runtime.
+{
+  const { createRequire } = await import("node:module");
+  const requireFromBridge = createRequire(path.join(root, "bridge/package.json"));
+  const { ESLint } = requireFromBridge("eslint");
+  const globals = requireFromBridge("globals");
+  const browserish = { ...globals.browser, ...globals.webextensions };
+  const eslint = new ESLint({
+    cwd: root,
+    overrideConfigFile: true,
+    overrideConfig: [
+      { ignores: ["**/node_modules/**"] },
+      {
+        files: ["extension/**/*.js"],
+        languageOptions: { ecmaVersion: "latest", sourceType: "script", globals: browserish },
+        rules: { "no-undef": "error" },
+      },
+      {
+        files: ["extension/background/**/*.js"],
+        languageOptions: { sourceType: "module", globals: { ...globals.serviceworker, ...globals.webextensions } },
+      },
+      {
+        // Bridge code runs in Node; callbacks passed to page.evaluate run in the page.
+        files: ["bridge/**/*.mjs", "scripts/**/*.mjs"],
+        languageOptions: { ecmaVersion: "latest", sourceType: "module", globals: { ...globals.node, ...globals.browser } },
+        rules: { "no-undef": "error" },
+      },
+    ],
+  });
+  const results = await eslint.lintFiles(["extension/**/*.js", "bridge/**/*.mjs", "scripts/**/*.mjs"]);
+  const problems = results.flatMap((r) =>
+    r.messages.map((m) => `${path.relative(root, r.filePath)}:${m.line}:${m.column} ${m.message}`)
+  );
+  assert.deepEqual(problems, [], `ESLint no-undef:\n${problems.join("\n")}`);
+  console.log(`[PASS] No undefined identifiers (${results.length} files, ESLint no-undef)`);
+}
+
 // 2. JSON validity check (manifest.json & bridge/package.json)
 const manifest = JSON.parse(fs.readFileSync(path.join(root, "extension/manifest.json"), "utf8"));
 const bridgePkg = JSON.parse(fs.readFileSync(path.join(root, "bridge/package.json"), "utf8"));
