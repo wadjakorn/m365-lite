@@ -13,6 +13,21 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // Teams/Outlook draw Fluent icons (thread chevron, meeting, pin, flag) as Private Use Area
+  // glyphs that leak into innerText as their own lines. Strip them (and zero-width chars)
+  // before reading lines, or an icon ends up as the "sender"/chat name.
+  const ICON_GLYPHS = /[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g;
+  function textLines(str) {
+    return String(str || '')
+      .replace(ICON_GLYPHS, '')
+      .split(/\n+/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+  }
+  function firstLineOf(el) {
+    return textLines(el?.innerText)[0] || '';
+  }
+
   function slugify(str) {
     return String(str || '')
       .toLowerCase()
@@ -65,7 +80,7 @@
     if (!header) return '';
     const heading =
       header.querySelector('h1, h2, [role="heading"], [data-tid="chat-header-title"]') || header;
-    return (heading.innerText || '').split(/\n+/)[0].trim();
+    return firstLineOf(heading);
   }
 
   function scanTeamsRail(limit = 30) {
@@ -102,10 +117,7 @@
       const aria = (el.getAttribute('aria-label') || '').trim();
       if (!rawText && !aria) continue;
 
-      const lines = rawText
-        .split(/\n+/)
-        .map((l) => l.trim())
-        .filter(Boolean);
+      const lines = textLines(rawText);
 
       const title = lines[0] || aria.split(',')[0] || '';
       const lowerTitle = title.toLowerCase();
@@ -246,10 +258,7 @@
       const rawText = (row.innerText || '').trim();
       if (!aria && !rawText) continue;
 
-      const lines = rawText
-        .split(/\n+/)
-        .map((l) => l.trim())
-        .filter(Boolean);
+      const lines = textLines(rawText);
 
       // Strip Outlook avatar monogram (e.g. "J", "JM", "ก") rendered as the first text node
       while (lines.length >= 3 && /^[A-Za-z0-9\u0E00-\u0E7F]{1,2}$/.test(lines[0])) {
@@ -427,7 +436,7 @@
     // Never fabricate today's date when Outlook's aria-label has no parseable date.
     if (!parsedDate) return null;
 
-    const title = (text.split(/\n+/)[0] || aria.split(',')[0] || '').trim();
+    const title = (textLines(text)[0] || aria.split(',')[0] || '').trim();
     if (!title) return null;
 
     const lowerAria = aria.toLowerCase();
@@ -602,12 +611,19 @@
     input.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
+  const TOPBAR_SEARCH_SELECTOR =
+    '#topSearchInput, input[data-tid="AUTOSUGGEST_INPUT"], [data-tid="app-layout-area--title-bar"] input';
+
   async function withTopBarVisible(fn) {
     const root = document.documentElement;
     const wasHidden = root.classList.contains('m365-hide-topbar');
     if (wasHidden) {
       root.classList.remove('m365-hide-topbar');
-      await sleep(80);
+      // Outlook/Teams unmount the search box while the top bar is display:none and take
+      // ~150ms+ to render it again once shown; wait for it instead of a fixed short sleep.
+      for (let i = 0; i < 40 && !document.querySelector(TOPBAR_SEARCH_SELECTOR); i++) {
+        await sleep(50);
+      }
     }
     try {
       return await fn();
@@ -659,10 +675,11 @@
 
   function matchOutlookRow(rows, item, { allowFuzzy = false } = {}) {
     if (!rows || rows.length === 0) return null;
+    // A known conversation id is authoritative: never fall back to subject/fuzzy matching, or a
+    // same-subject row (recurring invite, Jira update thread) gets opened or replied to instead.
     const convId = String(item?.convId || '').trim();
     if (convId) {
-      const byConv = rows.find((r) => r.getAttribute('data-convid') === convId);
-      if (byConv) return byConv;
+      return rows.find((r) => r.getAttribute('data-convid') === convId) || null;
     }
 
     const rawTitle = String(item?.title || '').trim().toLowerCase();
@@ -763,6 +780,8 @@
         await sleep(120);
         submitBtn.click();
       }
+      // let Outlook commit the query before the top bar is hidden (and the box unmounted) again
+      await sleep(300);
       return true;
     });
   }
@@ -770,7 +789,7 @@
   function matchTeamsRailNode(nodes, item) {
     const needle = String(item?.title || item?.roomId || '').trim().toLowerCase();
     if (!needle) return null;
-    const exactHit = nodes.find((el) => (el.innerText || '').split(/\n+/)[0].trim().toLowerCase() === needle);
+    const exactHit = nodes.find((el) => firstLineOf(el).toLowerCase() === needle);
     // exact mode (used before a real send): never fall back to a substring/preview match
     if (item?.exact) return exactHit || null;
     return exactHit || nodes.find((el) => (el.innerText || '').toLowerCase().includes(needle)) || null;
@@ -792,7 +811,7 @@
       if (match) {
         match.scrollIntoView({ block: 'center' });
         match.click();
-        return { ok: true, via: 'visible', matchedTitle: (match.innerText || '').split(/\n+/)[0].trim() };
+        return { ok: true, via: 'visible', matchedTitle: firstLineOf(match) };
       }
 
       // Stage 2: scroll virtualized rail
@@ -809,7 +828,7 @@
           if (match) {
             match.scrollIntoView({ block: 'center' });
             match.click();
-            return { ok: true, via: 'scroll', matchedTitle: (match.innerText || '').split(/\n+/)[0].trim() };
+            return { ok: true, via: 'scroll', matchedTitle: firstLineOf(match) };
           }
         }
         scroller.scrollTop = origTop;
@@ -838,15 +857,14 @@
                 '[data-tid*="autosuggest"] [role="option"], [role="listbox"] [role="option"], [data-tid*="search-result"]'
               )
             );
-            const firstLine = (o) => (o.innerText || '').split(/\n+/)[0].trim().toLowerCase();
             const hit = item?.exact
-              ? opts.find((o) => firstLine(o) === lowerQ)
+              ? opts.find((o) => firstLineOf(o).toLowerCase() === lowerQ)
               : opts.find((o) => (o.innerText || '').toLowerCase().includes(lowerQ)) ||
               opts.find((o) => lowerQ.split(/\s+/).filter((w) => w.length >= 2).every((w) => (o.innerText || '').toLowerCase().includes(w)));
             if (hit) {
               hit.click();
               await sleep(250);
-              return { ok: true, via: 'search', matchedTitle: (hit.innerText || '').split(/\n+/)[0].trim() || query };
+              return { ok: true, via: 'search', matchedTitle: firstLineOf(hit) || query };
             }
           }
           return null;
@@ -892,34 +910,50 @@
     }
 
     // Stage 3: Auto-Search fallback in Outlook Search Box
-    const searchQuery =
-      normalizeSearchText(item?.title).slice(0, 72) ||
-      String(item?.sender || '').trim().slice(0, 50);
+    // Outlook search treats some punctuation (":" "/" brackets) as query syntax; search plain
+    // words only and let matchOutlookRow pick the exact row from the results.
+    const plainWords = (str) =>
+      String(str || '')
+        .replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ')
+        .trim()
+        .split(' ')
+        .slice(0, 8)
+        .join(' ');
+    // Outlook search ANDs every word, so a title with extra words (e.g. a date suffix) can
+    // return nothing; retry with the first few words before giving up.
+    const titleWords = plainWords(normalizeSearchText(item?.title));
+    const queries = [
+      titleWords.slice(0, 72),
+      titleWords.split(' ').slice(0, 3).join(' '),
+      plainWords(item?.sender).slice(0, 50),
+    ].filter((q, i, all) => q && all.indexOf(q) === i);
 
-    if (searchQuery) {
+    for (const searchQuery of queries) {
       const searched = await runOutlookSearchQuery(searchQuery);
-      if (searched) {
-        for (let i = 0; i < 11; i++) {
-          await sleep(300);
-          const rows = getOutlookMailRows();
-          match = matchOutlookRow(rows, item, { allowFuzzy: i >= 4 });
-          if (match) {
-            match.scrollIntoView({ block: 'center' });
-            match.click();
-            return {
-              ok: true,
-              via: 'search',
-              convId: match.getAttribute('data-convid') || '',
-              note: 'Opened via Outlook search',
-            };
-          }
+      if (!searched) break;
+      for (let i = 0; i < 11; i++) {
+        await sleep(300);
+        const rows = getOutlookMailRows();
+        match = matchOutlookRow(rows, item, { allowFuzzy: i >= 4 });
+        if (match) {
+          // search covers all folders; Outlook prints the folder name for rows outside Inbox
+          const folderLine = textLines(match.innerText).slice(-1)[0] || '';
+          const inDeleted = /^(deleted items|รายการที่ถูกลบ)$/i.test(folderLine);
+          match.scrollIntoView({ block: 'center' });
+          match.click();
+          return {
+            ok: true,
+            via: 'search',
+            convId: match.getAttribute('data-convid') || '',
+            note: inDeleted ? 'Opened from Deleted Items' : 'Opened via Outlook search',
+          };
         }
       }
     }
 
     return {
       ok: false,
-      error: `Email "${item.title}" not found in Outlook (may have been deleted or moved)`,
+      error: `Email "${item.title}" not found in any Outlook folder`,
     };
   }
 
@@ -1117,7 +1151,7 @@
       for (const el of nodes) {
         const raw = (el.innerText || el.getAttribute('title') || '').trim();
         const aria = (el.getAttribute('aria-label') || '').trim();
-        const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+        const lines = textLines(raw);
         let name = lines[0] || aria.split(',')[0] || '';
         // Strip trailing unread count if glued onto name
         name = name.replace(/\s+\d+$/, '').trim();

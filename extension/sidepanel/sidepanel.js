@@ -1381,7 +1381,9 @@
       const moreOpen = openMoreMenuId === item.id;
       const sourceLabel = item.source === 'teams' ? 'Teams' : 'Outlook';
       const bylineParts = [];
-      if (item.sender && item.sender !== item.title) bylineParts.push(item.sender);
+      // items stored before the icon-glyph fix may hold a Fluent icon (Private Use Area) as sender
+      const sender = String(item.sender || '').replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '').trim();
+      if (sender && sender !== item.title) bylineParts.push(sender);
       if (item.reason) bylineParts.push(item.reason);
 
       card.innerHTML = `

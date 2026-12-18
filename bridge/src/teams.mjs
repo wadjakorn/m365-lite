@@ -53,6 +53,7 @@ export async function listTeamsChats(session, { limit = 20, query = '' } = {}) {
           if (!rawText && !aria) continue;
 
           const lines = rawText
+            .replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '')
             .split(/\n+/)
             .map((l) => l.trim())
             .filter(Boolean);
@@ -120,7 +121,7 @@ async function openChatByName(page, chatName, { exact = false } = {}) {
     let best = null;
     for (const el of nodes) {
       const text = (el.innerText || '').trim();
-      const firstLine = (text.split(/\n+/)[0] || '').trim().toLowerCase();
+      const firstLine = (text.replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '').split(/\n+/)[0] || '').trim().toLowerCase();
       const aria = (el.getAttribute('aria-label') || '').toLowerCase();
       if (firstLine === needle) {
         best = el;
@@ -134,7 +135,7 @@ async function openChatByName(page, chatName, { exact = false } = {}) {
     if (best) {
       best.scrollIntoView({ block: 'center' });
       best.click();
-      return ((best.innerText || '').split(/\n+/)[0] || needle).trim();
+      return ((best.innerText || '').replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '').split(/\n+/)[0] || needle).trim();
     }
     return null;
   }, { needle: target, exact });

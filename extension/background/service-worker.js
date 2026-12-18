@@ -594,6 +594,43 @@ function computeDigestFingerprint(items, todaysMeetings, config, now = Date.now(
   });
 }
 
+// Items scanned before the icon-glyph fix stored a Fluent icon (Private Use Area char) as the
+// sender/title, with the real row lines shifted into preview. Rebuild them from the stored
+// fields; items that left the mail list (e.g. invites auto-moved to Deleted Items) never
+// get rescanned otherwise.
+const ICON_GLYPHS = /[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g;
+const HAS_ICON_GLYPH = /[\uE000-\uF8FF]/;
+const MONOGRAM = /^[A-Za-z0-9\u0E00-\u0E7F]{1,2}$/;
+
+async function repairIconGlyphItems() {
+  const items = await getAllTriageItems();
+  let repaired = 0;
+  for (const item of items) {
+    if (!item) continue;
+    const isOutlook = item.source === 'outlook';
+    const head = isOutlook ? [item.sender, item.title] : [item.title];
+    const hasGlyph = head.some((v) => HAS_ICON_GLYPH.test(String(v || '')));
+    // an Outlook subject of 1-2 letters is the avatar monogram shifted into the subject slot
+    const monogramTitle = isOutlook && MONOGRAM.test(String(item.title || '').trim());
+    if (!hasGlyph && !monogramTitle) continue;
+    const lines = [...head, ...String(item.preview || '').split(' · ')]
+      .map((l) => String(l || '').replace(ICON_GLYPHS, '').trim())
+      .filter(Boolean);
+    if (isOutlook) {
+      while (lines.length >= 3 && MONOGRAM.test(lines[0])) lines.shift();
+      item.sender = lines[0] || '';
+      item.title = lines[1] || item.sender || '(No subject)';
+      item.preview = lines.slice(2).join(' · ');
+    } else {
+      item.title = lines[0] || item.title;
+      item.preview = lines.slice(1).join(' · ');
+    }
+    await putTriageItem(item);
+    repaired++;
+  }
+  return repaired;
+}
+
 async function cleanupStaleMeetingItems() {
   const items = await getAllTriageItems();
   const now = new Date();
@@ -1305,6 +1342,7 @@ async function getAgentStatus() {
 // Lifecycle listeners
 chrome.runtime.onInstalled.addListener(async () => {
   await ensureAlarms();
+  await repairIconGlyphItems().catch((err) => console.warn('[M365] glyph repair failed', err));
   await cleanupStaleMeetingItems();
   await protectOpenTabs();
   await ensureRelaySynced();
@@ -1313,6 +1351,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 
 chrome.runtime.onStartup.addListener(async () => {
   await ensureAlarms();
+  await repairIconGlyphItems().catch((err) => console.warn('[M365] glyph repair failed', err));
   await cleanupStaleMeetingItems();
   await protectOpenTabs();
   await ensureRelaySynced();

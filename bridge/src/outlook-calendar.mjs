@@ -47,7 +47,7 @@ export async function listCalendarEvents(session, { view = 'week', limit = 40 } 
         seen.add(key);
 
         out.push({
-          title: text.split(/\n+/)[0] || aria.split(',')[0] || '',
+          title: text.replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '').split(/\n+/)[0] || aria.split(',')[0] || '',
           details: aria,
         });
 

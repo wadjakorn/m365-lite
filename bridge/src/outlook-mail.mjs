@@ -115,6 +115,7 @@ async function scrapeVisibleMailList(page, limit, unreadOnly) {
           .filter((c) => c && c.length < 40);
 
         const lines = text
+          .replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '')
           .split(/\n+/)
           .map((l) => l.trim())
           .filter(Boolean);
@@ -166,7 +167,7 @@ export async function listOutlookFolders(session) {
       for (const el of nodes) {
         const raw = (el.innerText || el.getAttribute('title') || '').trim();
         const aria = (el.getAttribute('aria-label') || '').trim();
-        const lines = raw.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+        const lines = raw.replace(/[\uE000-\uF8FF\u200B-\u200D\u2060\uFEFF]/g, '').split(/\n+/).map((l) => l.trim()).filter(Boolean);
         let name = (lines[0] || aria.split(',')[0] || '').replace(/\s+\d+$/, '').trim();
         if (!name || name.length > 80) continue;
         const lower = name.toLowerCase();
