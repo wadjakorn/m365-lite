@@ -167,7 +167,7 @@ async function updateBadge() {
 
   const items = await getAllTriageItems();
   const active = items.filter(
-    (i) => i.status === 'active' && i.priority !== 'noise' && !detectStaleOrNoiseMeetingMail(i, new Date(now))
+    (i) => i.status === 'active' && i.priority !== 'noise' && !detectStaleOrNoiseMeetingMail(i, new Date())
   );
   const p0Count = active.filter((i) => i.priority === 'P0').length;
   const p1Count = active.filter((i) => i.priority === 'P1').length;

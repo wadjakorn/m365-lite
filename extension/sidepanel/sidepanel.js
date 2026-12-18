@@ -859,7 +859,7 @@
           btn.type = 'button';
           btn.className = 'starter-card';
           btn.innerHTML = `<span class="starter-title">${escapeHtml(s.title)}</span><span class="starter-sub">${escapeHtml(s.sub)}</span>`;
-          btn.addEventListener('click', () => sendChatMessage(s.prompt));
+          btn.addEventListener('click', () => sendChatPrompt(s.prompt));
           grid.appendChild(btn);
         }
         starterWrap.appendChild(grid);
