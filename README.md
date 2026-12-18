@@ -8,7 +8,7 @@ A lightweight, local-first toolkit for **Microsoft Teams Web (1:1 & Group Chat)*
 m365-lite/
 ├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage + Side Panel Chat + Relay Control)
 ├── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge + OS Service / Native Host) + CLI + MCP
-├── installers/  # 1-Click Installers for non-technical users (macOS .command / Windows .bat)
+├── installers/  # 1-Click Installers for non-technical users (macOS .command; Linux/Windows scripts are untested)
 ├── scripts/     # Automated verification & test suite
 └── docs/        # UI Preview screenshots (fictional mock data)
 ```
@@ -60,7 +60,7 @@ m365-lite/
 
 ## Part 1: Chrome Extension (Minimal UI + Proactive Triage Agent)
 
-Works across **macOS, Windows, and Linux** on Chrome, Edge, Brave, and Arc. Reuses your existing browser session with minimal memory overhead.
+Supported on **macOS** (Chrome, Edge, Brave, Arc). Linux and Windows are not supported yet. Reuses your existing browser session with minimal memory overhead.
 
 ### Installation
 
@@ -94,7 +94,7 @@ Works across **macOS, Windows, and Linux** on Chrome, Edge, Brave, and Arc. Reus
 
 ### Keyboard Shortcuts
 
-| Shortcut (macOS / Win-Linux) | Action |
+| Shortcut (macOS) | Action |
 | :--- | :--- |
 | `Option/Alt + Shift + I` | Open **Proactive Triage Inbox (Side Panel)** |
 | `Option/Alt + Shift + M` | Toggle **Lite / Full UI Mode** |
@@ -113,10 +113,10 @@ Works across **macOS, Windows, and Linux** on Chrome, Edge, Brave, and Arc. Reus
 | OS | Install | Runs as (no terminal stays open) |
 | :--- | :--- | :--- |
 | macOS | Double-click `installers/Install M365 Lite Relay.command` | LaunchAgent `com.m365lite.relay` (restarts on crash) |
-| Linux | `./installers/install.sh` | `systemd --user` unit `m365-lite-relay` (restarts on failure); XDG autostart if systemd is unavailable |
-| Windows | Double-click `installers/Install-M365-Lite-Relay.bat` | Hidden process via `Startup\M365LiteRelay.vbs` |
 
-The installer window is only for setup — close it when it says *Done*. Re-run the installer after updating the repo. Uninstall: `./installers/install.sh --uninstall` (macOS/Linux) or `installers/Uninstall-M365-Lite-Relay.bat`. `m365-lite service status` prints a readable summary (`--json` for scripts).
+> **Supported platform: macOS only.** The Linux path of `installers/install.sh` and the Windows `installers/*.bat` scripts are in the repo but untested and not supported yet — contributions that verify them are welcome.
+
+The installer window is only for setup — close it when it says *Done*. Re-run the installer after updating the repo. Uninstall: double-click `installers/Uninstall M365 Lite Relay.command` (or `./installers/install.sh --uninstall`). `m365-lite service status` prints a readable summary (`--json` for scripts).
 
 This installs the Chrome Native Messaging Helper, configures auto-start, and starts the local relay so you can **Start / Stop / Restart / View Logs** directly inside Side Panel → ⚙ Settings.
 
@@ -225,10 +225,11 @@ Add to your MCP client configuration (replace `/path/to/m365-lite` with your loc
 
 ## Contributing
 
-Contributions, bug reports, and DOM selector fixes are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and run `node scripts/check.mjs` before opening a PR.
+Contributions, bug reports, and DOM selector fixes are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) and run `node scripts/check.mjs` before opening a PR. Participation is covered by the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Disclaimer & License
 
 - **Unofficial Project:** M365 Lite is an independent open-source project and is **not affiliated with, endorsed by, or sponsored by Microsoft Corporation**. Microsoft Teams, Outlook, and Microsoft 365 are trademarks of Microsoft Corporation.
 - Please review your organization's IT and Acceptable Use policies before using browser automation or third-party LLMs with workplace accounts.
+- **Use at your own risk:** the software is provided as-is. It drives the Teams/Outlook web UI, which Microsoft can change at any time; review every draft before you send it.
 - Released under the **[MIT License](LICENSE)**.

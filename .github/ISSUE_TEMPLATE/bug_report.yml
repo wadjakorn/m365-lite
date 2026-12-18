@@ -11,7 +11,7 @@ body:
         - Chrome Extension — Proactive Triage / Side Panel
         - Local Relay / CLI LLM
         - MCP Server / CLI
-        - Installers (macOS / Windows)
+        - Installer (macOS)
     validations:
       required: true
   - type: input

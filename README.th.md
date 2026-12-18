@@ -8,7 +8,7 @@
 m365-lite/
 ├── extension/   # Part 1: Chrome Extension (Minimal UI + Proactive Triage + Side Panel Chat + Relay Control)
 ├── bridge/      # Part 2: Local Relay (AI CLI LLM + WS Extension Bridge + OS Service / Native Host) + CLI + MCP
-├── installers/  # 1-Click Installers สำหรับ Non-Tech User (macOS .command / Windows .bat)
+├── installers/  # 1-Click Installers สำหรับ Non-Tech User (macOS .command; สคริปต์ Linux/Windows ยังไม่ได้ทดสอบ)
 └── docs/        # ตัวอย่างภาพหน้าจอ UI (Mock Data)
 ```
 
@@ -59,7 +59,7 @@ m365-lite/
 
 ## Part 1: Chrome Extension (Minimal UI + Proactive Triage Agent)
 
-ทำงานบน **macOS, Windows และ Linux** ที่ใช้ Chrome / Edge / Brave / Arc (RAM เพิ่มเติมต่ำ ใช้ login ของ Chrome ปกติ ไม่ต้องเปิด browser ซ้ำ)
+รองรับ **macOS** ที่ใช้ Chrome / Edge / Brave / Arc (ยังไม่รองรับ Linux และ Windows) (RAM เพิ่มเติมต่ำ ใช้ login ของ Chrome ปกติ ไม่ต้องเปิด browser ซ้ำ)
 
 ### วิธีติดตั้ง / อัปเดต
 
@@ -115,10 +115,10 @@ m365-lite/
 
 **วิธีง่ายที่สุด (ไม่ต้องจำคำสั่ง Terminal):**
 - **macOS:** ดับเบิลคลิกไฟล์ `installers/Install M365 Lite Relay.command`
-- **Windows:** ดับเบิลคลิกไฟล์ `installers/Install-M365-Lite-Relay.bat`
-- **Linux:** รัน `./installers/install.sh`
 
-Relay รันเป็น background service ไม่มีหน้าต่าง terminal ค้าง: macOS ใช้ LaunchAgent (crash แล้วรันใหม่เอง), Linux ใช้ `systemd --user` (ถ้าไม่มี systemd ใช้ XDG autostart), Windows ใช้ process ซ่อนผ่าน `Startup\M365LiteRelay.vbs` หน้าต่างตัวติดตั้งปิดได้เลยเมื่อขึ้น *Done* อัปเดต repo แล้วให้รันตัวติดตั้งซ้ำ ถอนการติดตั้ง: `./installers/install.sh --uninstall` หรือ `installers/Uninstall-M365-Lite-Relay.bat`
+> **รองรับเฉพาะ macOS:** ส่วนของ Linux ใน `installers/install.sh` และสคริปต์ Windows (`installers/*.bat`) มีอยู่ใน repo แต่ยังไม่ได้ทดสอบและยังไม่รองรับ ใครช่วยทดสอบแล้วส่ง PR มาได้เลย
+
+Relay รันเป็น background service ผ่าน LaunchAgent (crash แล้วรันใหม่เอง) ไม่มีหน้าต่าง terminal ค้าง หน้าต่างตัวติดตั้งปิดได้เลยเมื่อขึ้น *Done* อัปเดต repo แล้วให้รันตัวติดตั้งซ้ำ ถอนการติดตั้ง: ดับเบิลคลิก `installers/Uninstall M365 Lite Relay.command` (หรือ `./installers/install.sh --uninstall`)
 
 ตัวติดตั้งจะลงทะเบียน Chrome Native Helper + ตั้ง Auto-Start ตอนเปิดเครื่อง + สตาร์ท Relay ให้ทันที จากนั้นสามารถกด **▶ Start / ■ Stop / ↻ Restart / Auto-start / Logs** ได้จากใน Side Panel → ⚙ Settings โดยตรง
 
@@ -236,10 +236,11 @@ node ./bin/m365-lite.mjs calendar create \
 
 ## การมีส่วนร่วม (Contributing)
 
-ยินดีต้อนรับ PR, Bug Report และการแจ้ง selector เปลี่ยนแปลงเมื่อ Microsoft อัปเดตหน้าเว็บ — อ่านแนวทางได้ที่ [CONTRIBUTING.md](CONTRIBUTING.md)
+ยินดีต้อนรับ PR, Bug Report และการแจ้ง selector เปลี่ยนแปลงเมื่อ Microsoft อัปเดตหน้าเว็บ — อ่านแนวทางได้ที่ [CONTRIBUTING.md](CONTRIBUTING.md) และ [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Disclaimer & License
 
 - โปรเจกต์นี้เป็นเครื่องมือโอเพนซอร์สอิสระ (unofficial) **ไม่มีส่วนเกี่ยวข้อง ไม่ได้รับการรับรอง หรือสนับสนุนโดย Microsoft Corporation** — Microsoft Teams, Outlook และ Microsoft 365 เป็นเครื่องหมายการค้าของ Microsoft Corporation
 - ผู้ใช้งานควรตรวจสอบนโยบาย IT / ความปลอดภัยขององค์กรก่อนใช้งาน browser automation หรือ LLM ภายนอกกับข้อมูลงาน
+- **ใช้งานตามความเสี่ยงของผู้ใช้เอง:** ซอฟต์แวร์ให้มาตามสภาพ (as-is) และทำงานผ่านหน้าเว็บ Teams/Outlook ซึ่ง Microsoft เปลี่ยนได้ทุกเมื่อ ตรวจ Draft ทุกครั้งก่อนกดส่ง
 - เผยแพร่ภายใต้สัญญาอนุญาต **[MIT License](LICENSE)**
