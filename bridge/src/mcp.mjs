@@ -197,7 +197,7 @@ export async function startMcpServer({ headless = true } = {}) {
     'Open an email thread in Outlook Web and extract its subject and message bodies.',
     {
       convId: z.string().optional().default('').describe('Conversation ID from mail_list_emails / mail_search_emails'),
-      query: z.string().optional().default('').describe('Fallback text match on subject or sender'),
+      query: z.string().optional().default('').describe('Text match on subject or sender; used only when convId is empty'),
       index: z.number().int().min(0).optional().default(0).describe('Fallback row index (0 = top email)'),
     },
     async ({ convId, query, index }) => {
@@ -247,7 +247,7 @@ export async function startMcpServer({ headless = true } = {}) {
     'Reply, Reply All, or Forward an existing email thread in Outlook Web (Draft-first by default; pass confirmSend=true to send).',
     {
       convId: z.string().optional().default('').describe('Conversation ID from mail_list_emails / mail_search_emails / mail_group_emails'),
-      query: z.string().optional().default('').describe('Fallback substring match on subject or sender'),
+      query: z.string().optional().default('').describe('Substring match on subject or sender; used only when convId is empty'),
       index: z.number().int().min(0).optional().default(0).describe('Fallback row index (0 = top email)'),
       mode: z.enum(['reply', 'reply_all', 'forward']).optional().default('reply'),
       to: z.string().optional().default('').describe('Recipient email(s), required when mode="forward"'),

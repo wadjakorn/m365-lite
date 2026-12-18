@@ -336,7 +336,9 @@ export async function manageOutlookEmails(
         for (const r of rows) {
           const cid = r.getAttribute('data-convid') || '';
           const txt = `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.toLowerCase();
-          if ((targetIds.length > 0 && cid && targetIds.includes(cid)) || (targetQ && txt.includes(targetQ))) {
+          // convIds, when given, are the exact target set; query only applies without them.
+          const hit = targetIds.length > 0 ? Boolean(cid) && targetIds.includes(cid) : txt.includes(targetQ);
+          if (hit) {
             out.push({
               convId: cid,
               summary: (r.getAttribute('aria-label') || r.innerText || '').replace(/\s+/g, ' ').slice(0, 140),
@@ -488,7 +490,8 @@ export async function readOutlookEmail(session, { convId = '', query = '', index
         if (targetConvId) {
           match = rows.find((r) => r.getAttribute('data-convid') === targetConvId);
         }
-        if (!match && targetQuery) {
+        // A given convId is authoritative: never swap in a query match from another thread.
+        if (!match && !targetConvId && targetQuery) {
           const q = targetQuery.toLowerCase();
           match = rows.find(
             (r) =>
@@ -584,8 +587,9 @@ export async function replyOrForwardOutlookEmail(
             '#MailList [role="option"][data-focusable-row="true"], [data-app-section="MessageList"] [data-convid]'
           )
         );
+        // A given convId is authoritative: never swap in a query match from another thread.
         let match = targetConvId ? rows.find((r) => r.getAttribute('data-convid') === targetConvId) : null;
-        if (!match && targetQuery) {
+        if (!match && !targetConvId && targetQuery) {
           const q = targetQuery.toLowerCase();
           match = rows.find((r) => `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.toLowerCase().includes(q));
         }

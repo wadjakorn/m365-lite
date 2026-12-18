@@ -1533,9 +1533,8 @@
         for (const row of rows) {
           const cid = row.getAttribute('data-convid') || '';
           const txt = `${row.innerText || ''} ${row.getAttribute('aria-label') || ''}`.toLowerCase();
-          const hit =
-            (convIds.length > 0 && cid && convIds.includes(cid)) ||
-            (query && txt.includes(query));
+          // convIds, when given, are the exact target set; query only applies without them.
+          const hit = convIds.length > 0 ? Boolean(cid) && convIds.includes(cid) : txt.includes(query);
           if (hit) {
             matched.push(row);
             if (matched.length >= limit) break;
@@ -1604,8 +1603,9 @@
 
       const rows = getMailListRows();
       if (rows.length === 0) throw new Error('Outlook mail list is not visible in this tab');
+      // A given convId is authoritative: never swap in a query match from another thread.
       let match = convId ? rows.find((r) => r.getAttribute('data-convid') === convId) : null;
-      if (!match && query) {
+      if (!match && !convId && query) {
         const q = String(query).toLowerCase();
         match = rows.find((r) => `${r.innerText || ''} ${r.getAttribute('aria-label') || ''}`.toLowerCase().includes(q));
       }
